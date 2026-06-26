@@ -11,7 +11,7 @@ const planSchema = z.object({steps:z.array(z.object({
 })).min(1).max(3)});
 
 export async function planRun(instruction, allowed, model = null) {
-  const builder = new StateGraph(State).addNode("plan", async state => {
+  const builder = new StateGraph(State).addNode("generatePlan", async state => {
     let raw;
     if (model) {
       raw = await model.withStructuredOutput(planSchema).invoke([
@@ -22,7 +22,7 @@ export async function planRun(instruction, allowed, model = null) {
       raw = {steps:[{tool:"summarize_text",argsJson:JSON.stringify({text:state.instruction})}]};
     }
     return {plan: raw.steps.map(s=>validateStep({tool:s.tool,args:JSON.parse(s.argsJson)},state.allowed))};
-  }).addEdge(START,"plan").addEdge("plan",END);
+  }).addEdge(START,"generatePlan").addEdge("generatePlan",END);
   const result = await builder.compile().invoke({instruction,allowed});
   return result.plan;
 }
