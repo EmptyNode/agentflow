@@ -1,10 +1,14 @@
 {
   "name": "agentflow-portfolio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node server/index.js",
+    "dev:api": "node --watch server/index.js",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "test": "node --test"
