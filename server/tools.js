@@ -18,12 +18,33 @@ export const toolSchemas = {
   }).strict(),
 };
 
-export function validateStep(step, allowed) {
-  if (!step || typeof step !== "object") throw new Error("Step must be an object");
-  if (!allowed.includes(step.tool) || !Object.hasOwn(toolSchemas, step.tool)) {
-    throw new Error("Tool not allowed");
+export const TOOL_NAMES = Object.freeze(Object.keys(toolSchemas));
+
+export function normalizeAllowed(allowed) {
+  if (!Array.isArray(allowed) || allowed.length === 0) {
+    throw new Error("At least one allowed tool is required");
   }
-  const args = toolSchemas[step.tool].parse(step.args);
+  const unique = [...new Set(allowed)];
+  for (const name of unique) {
+    if (!Object.hasOwn(toolSchemas, name)) {
+      throw new Error(`Unknown tool: ${name}`);
+    }
+  }
+  return unique;
+}
+
+export function validateStep(step, allowed) {
+  const allowedSet = normalizeAllowed(allowed);
+  if (!step || typeof step !== "object") throw new Error("Step must be an object");
+  if (!allowedSet.includes(step.tool)) {
+    throw new Error(`Tool not allowed: ${String(step.tool)}`);
+  }
+  const parsed = toolSchemas[step.tool].safeParse(step.args);
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ");
+    throw new Error(`Invalid arguments for ${step.tool}: ${detail}`);
+  }
+  const args = parsed.data;
   if (step.tool === "draft_event" && Date.parse(args.end) <= Date.parse(args.start)) {
     throw new Error("Event end must follow start");
   }
@@ -31,7 +52,7 @@ export function validateStep(step, allowed) {
 }
 
 export function executeLocal(tool, args) {
-  const step = validateStep({ tool, args }, Object.keys(toolSchemas));
+  const step = validateStep({ tool, args }, TOOL_NAMES);
   if (tool === "summarize_text") {
     const words = step.args.text.split(/\s+/);
     return {
