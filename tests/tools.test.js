@@ -15,6 +15,23 @@ test("strict schema errors report field names", () => {
     /recipient:/
   );
 });
+test("summarize_text returns word, sentence, and reading time metadata", () => {
+  const out = executeLocal("summarize_text", { text: "First sentence here. Second sentence follows quickly!" });
+  assert.equal(out.wordCount, 7);
+  assert.equal(out.sentenceCount, 2);
+  assert.equal(out.truncated, false);
+  assert.equal(out.externalAction, false);
+  assert.ok(out.readingTimeSeconds >= 1);
+});
+test("summarize_text truncates on sentence boundary when over 60 words", () => {
+  const longText = [
+    "This is a clear opening sentence with ten total words.",
+    Array(65).fill("extra").join(" ") + ".",
+  ].join(" ");
+  const out = executeLocal("summarize_text", { text: longText });
+  assert.equal(out.truncated, true);
+  assert.equal(out.summary, "This is a clear opening sentence with ten total words.");
+});
 test("drafts never send", () => assert.equal(executeLocal("draft_email", { recipient: "test@example.com", subject: "Demo", body: "Hello" }).externalAction, false));
 test("reject reversed event", () => assert.throws(() => executeLocal("draft_event", { title: "Demo", start: "2026-12-26T10:00:00Z", end: "2026-12-26T09:00:00Z" })));
 test("reject whitespace-only fields", () => {

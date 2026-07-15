@@ -51,15 +51,52 @@ export function validateStep(step, allowed) {
   return { tool: step.tool, args };
 }
 
+function summarizeExtractive(text) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const sentences = text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const maxWords = 60;
+  let summary = "";
+  let truncated = false;
+
+  if (words.length <= maxWords) {
+    summary = text;
+  } else {
+    // Prefer complete sentence boundaries when possible
+    const selected = [];
+    let count = 0;
+    for (const sentence of sentences) {
+      const sWords = sentence.split(/\s+/).length;
+      if (selected.length > 0 && count + sWords > maxWords) {
+        truncated = true;
+        break;
+      }
+      if (sWords > maxWords && selected.length === 0) {
+        summary = words.slice(0, maxWords).join(" ");
+        truncated = true;
+        break;
+      }
+      selected.push(sentence);
+      count += sWords;
+    }
+    if (!summary) summary = selected.join(" ");
+  }
+
+  return {
+    summary,
+    truncated,
+    wordCount: words.length,
+    sentenceCount: Math.max(sentences.length, 1),
+    characterCount: text.length,
+    readingTimeSeconds: Math.max(1, Math.round((words.length / 200) * 60)),
+    externalAction: false,
+    mode: "extractive-preview",
+  };
+}
+
 export function executeLocal(tool, args) {
   const step = validateStep({ tool, args }, TOOL_NAMES);
   if (tool === "summarize_text") {
-    const words = step.args.text.split(/\s+/);
-    return {
-      summary: words.slice(0, 60).join(" "),
-      truncated: words.length > 60,
-      mode: "extractive-preview",
-    };
+    return summarizeExtractive(step.args.text);
   }
   return { draft: step.args, externalAction: false, mode: "local-preview" };
 }
