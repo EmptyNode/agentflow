@@ -51,6 +51,13 @@ export function validateStep(step, allowed) {
   return { tool: step.tool, args };
 }
 
+function formatDuration(minutes) {
+  if (minutes < 60) return `${minutes}m`;
+  const hrs = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 function summarizeExtractive(text) {
   const words = text.split(/\s+/).filter(Boolean);
   const sentences = text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
@@ -61,7 +68,6 @@ function summarizeExtractive(text) {
   if (words.length <= maxWords) {
     summary = text;
   } else {
-    // Prefer complete sentence boundaries when possible
     const selected = [];
     let count = 0;
     for (const sentence of sentences) {
@@ -97,6 +103,19 @@ export function executeLocal(tool, args) {
   const step = validateStep({ tool, args }, TOOL_NAMES);
   if (tool === "summarize_text") {
     return summarizeExtractive(step.args.text);
+  }
+  if (tool === "draft_event") {
+    const startMs = Date.parse(step.args.start);
+    const endMs = Date.parse(step.args.end);
+    const durationMinutes = Math.round((endMs - startMs) / 60000);
+    return {
+      draft: step.args,
+      durationMinutes,
+      durationLabel: formatDuration(durationMinutes),
+      sameDay: step.args.start.slice(0, 10) === step.args.end.slice(0, 10),
+      externalAction: false,
+      mode: "local-preview",
+    };
   }
   return { draft: step.args, externalAction: false, mode: "local-preview" };
 }

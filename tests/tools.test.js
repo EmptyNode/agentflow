@@ -32,6 +32,17 @@ test("summarize_text truncates on sentence boundary when over 60 words", () => {
   assert.equal(out.truncated, true);
   assert.equal(out.summary, "This is a clear opening sentence with ten total words.");
 });
+test("draft_event includes duration metadata", () => {
+  const out = executeLocal("draft_event", {
+    title: "Design review",
+    start: "2026-07-10T10:00:00Z",
+    end: "2026-07-10T11:30:00Z",
+  });
+  assert.equal(out.durationMinutes, 90);
+  assert.equal(out.durationLabel, "1h 30m");
+  assert.equal(out.sameDay, true);
+  assert.equal(out.externalAction, false);
+});
 test("drafts never send", () => assert.equal(executeLocal("draft_email", { recipient: "test@example.com", subject: "Demo", body: "Hello" }).externalAction, false));
 test("reject reversed event", () => assert.throws(() => executeLocal("draft_event", { title: "Demo", start: "2026-12-26T10:00:00Z", end: "2026-12-26T09:00:00Z" })));
 test("reject whitespace-only fields", () => {
