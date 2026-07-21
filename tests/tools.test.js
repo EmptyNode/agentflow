@@ -43,6 +43,16 @@ test("draft_event includes duration metadata", () => {
   assert.equal(out.sameDay, true);
   assert.equal(out.externalAction, false);
 });
+test("draft_note normalizes tags and counts words", () => {
+  const out = executeLocal("draft_note", {
+    title: "Sprint notes",
+    content: "Capture key takeaways from review.",
+    tags: ["Sprint", "sprint", "Notes"],
+  });
+  assert.deepEqual(out.draft.tags, ["sprint", "notes"]);
+  assert.equal(out.wordCount, 5);
+  assert.equal(out.externalAction, false);
+});
 test("drafts never send", () => assert.equal(executeLocal("draft_email", { recipient: "test@example.com", subject: "Demo", body: "Hello" }).externalAction, false));
 test("reject reversed event", () => assert.throws(() => executeLocal("draft_event", { title: "Demo", start: "2026-12-26T10:00:00Z", end: "2026-12-26T09:00:00Z" })));
 test("reject whitespace-only fields", () => {

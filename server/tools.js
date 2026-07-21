@@ -16,6 +16,11 @@ export const toolSchemas = {
   summarize_text: z.object({
     text: nonEmpty(6000),
   }).strict(),
+  draft_note: z.object({
+    title: nonEmpty(150),
+    content: nonEmpty(4000),
+    tags: z.array(z.string().trim().min(1).max(32)).max(8).optional().default([]),
+  }).strict(),
 };
 
 export const TOOL_NAMES = Object.freeze(Object.keys(toolSchemas));
@@ -113,6 +118,15 @@ export function executeLocal(tool, args) {
       durationMinutes,
       durationLabel: formatDuration(durationMinutes),
       sameDay: step.args.start.slice(0, 10) === step.args.end.slice(0, 10),
+      externalAction: false,
+      mode: "local-preview",
+    };
+  }
+  if (tool === "draft_note") {
+    const normalizedTags = [...new Set((step.args.tags || []).map((t) => t.toLowerCase()))];
+    return {
+      draft: { ...step.args, tags: normalizedTags },
+      wordCount: step.args.content.split(/\s+/).filter(Boolean).length,
       externalAction: false,
       mode: "local-preview",
     };
