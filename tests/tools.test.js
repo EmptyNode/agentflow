@@ -53,6 +53,14 @@ test("draft_note normalizes tags and counts words", () => {
   assert.equal(out.wordCount, 5);
   assert.equal(out.externalAction, false);
 });
+test("extract_action_items pulls checklist and verb lines", () => {
+  const out = executeLocal("extract_action_items", {
+    text: "Great chat today.\n- [ ] Review API PR\nTODO: Share release notes\nWeather was sunny.",
+  });
+  assert.deepEqual(out.items, ["Review API PR", "Share release notes"]);
+  assert.equal(out.count, 2);
+  assert.equal(out.externalAction, false);
+});
 test("drafts never send", () => assert.equal(executeLocal("draft_email", { recipient: "test@example.com", subject: "Demo", body: "Hello" }).externalAction, false));
 test("reject reversed event", () => assert.throws(() => executeLocal("draft_event", { title: "Demo", start: "2026-12-26T10:00:00Z", end: "2026-12-26T09:00:00Z" })));
 test("reject whitespace-only fields", () => {

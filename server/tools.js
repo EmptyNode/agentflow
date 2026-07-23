@@ -21,6 +21,9 @@ export const toolSchemas = {
     content: nonEmpty(4000),
     tags: z.array(z.string().trim().min(1).max(32)).max(8).optional().default([]),
   }).strict(),
+  extract_action_items: z.object({
+    text: nonEmpty(6000),
+  }).strict(),
 };
 
 export const TOOL_NAMES = Object.freeze(Object.keys(toolSchemas));
@@ -104,6 +107,34 @@ function summarizeExtractive(text) {
   };
 }
 
+const ACTION_PATTERN = /^(?:[-*]\s*\[\s?\]|[-*]\s+|\d+\.\s+|todo:|action:)/i;
+const ACTION_VERB_PATTERN = /\b(?:send|draft|schedule|review|update|prepare|fix|deploy|write|check|follow up|share|create|confirm|book|submit)\b/i;
+
+function extractActionItems(text) {
+  const candidates = text
+    .split(/\r?\n|(?<=[.!?])\s+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const items = [];
+  for (const line of candidates) {
+    if (ACTION_PATTERN.test(line) || ACTION_VERB_PATTERN.test(line)) {
+      const cleaned = line.replace(ACTION_PATTERN, "").trim();
+      if (cleaned && !items.includes(cleaned)) {
+        items.push(cleaned);
+      }
+    }
+    if (items.length >= 12) break;
+  }
+
+  return {
+    items,
+    count: items.length,
+    externalAction: false,
+    mode: "heuristic-preview",
+  };
+}
+
 export function executeLocal(tool, args) {
   const step = validateStep({ tool, args }, TOOL_NAMES);
   if (tool === "summarize_text") {
@@ -130,6 +161,9 @@ export function executeLocal(tool, args) {
       externalAction: false,
       mode: "local-preview",
     };
+  }
+  if (tool === "extract_action_items") {
+    return extractActionItems(step.args.text);
   }
   return { draft: step.args, externalAction: false, mode: "local-preview" };
 }
