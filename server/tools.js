@@ -24,6 +24,9 @@ export const toolSchemas = {
   extract_action_items: z.object({
     text: nonEmpty(6000),
   }).strict(),
+  classify_priority: z.object({
+    text: nonEmpty(4000),
+  }).strict(),
 };
 
 export const TOOL_NAMES = Object.freeze(Object.keys(toolSchemas));
@@ -135,11 +138,46 @@ function extractActionItems(text) {
   };
 }
 
+const URGENT_TERMS = ["urgent", "asap", "outage", "critical", "blocker", "immediately", "sev1", "down", "security"];
+const HIGH_TERMS = ["deadline", "today", "tomorrow", "important", "escalation", "regression", "broken", "priority"];
+const LOW_TERMS = ["later", "someday", "optional", "fyi", "whenever", "nice to have", "backlog", "low"];
+
+function classifyPriority(text) {
+  const lower = text.toLowerCase();
+  const matchedUrgent = URGENT_TERMS.filter((t) => lower.includes(t));
+  const matchedHigh = HIGH_TERMS.filter((t) => lower.includes(t));
+  const matchedLow = LOW_TERMS.filter((t) => lower.includes(t));
+
+  let level = "medium";
+  let score = 50;
+  let signals = [];
+
+  if (matchedUrgent.length > 0) {
+    level = "urgent";
+    score = Math.min(100, 85 + matchedUrgent.length * 5);
+    signals = matchedUrgent;
+  } else if (matchedHigh.length > 0) {
+    level = "high";
+    score = Math.min(84, 65 + matchedHigh.length * 6);
+    signals = matchedHigh;
+  } else if (matchedLow.length > 0) {
+    level = "low";
+    score = Math.max(10, 30 - matchedLow.length * 5);
+    signals = matchedLow;
+  }
+
+  return {
+    level,
+    score,
+    signals,
+    externalAction: false,
+    mode: "heuristic-preview",
+  };
+}
+
 export function executeLocal(tool, args) {
   const step = validateStep({ tool, args }, TOOL_NAMES);
-  if (tool === "summarize_text") {
-    return summarizeExtractive(step.args.text);
-  }
+  if (tool === "summarize_text") return summarizeExtractive(step.args.text);
   if (tool === "draft_event") {
     const startMs = Date.parse(step.args.start);
     const endMs = Date.parse(step.args.end);
@@ -162,8 +200,7 @@ export function executeLocal(tool, args) {
       mode: "local-preview",
     };
   }
-  if (tool === "extract_action_items") {
-    return extractActionItems(step.args.text);
-  }
+  if (tool === "extract_action_items") return extractActionItems(step.args.text);
+  if (tool === "classify_priority") return classifyPriority(step.args.text);
   return { draft: step.args, externalAction: false, mode: "local-preview" };
 }

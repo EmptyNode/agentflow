@@ -61,6 +61,12 @@ test("extract_action_items pulls checklist and verb lines", () => {
   assert.equal(out.count, 2);
   assert.equal(out.externalAction, false);
 });
+test("classify_priority detects urgent, high, medium, and low signals", () => {
+  assert.equal(executeLocal("classify_priority", { text: "Critical outage in prod ASAP" }).level, "urgent");
+  assert.equal(executeLocal("classify_priority", { text: "Important deadline tomorrow" }).level, "high");
+  assert.equal(executeLocal("classify_priority", { text: "Update docs page" }).level, "medium");
+  assert.equal(executeLocal("classify_priority", { text: "Optional backlog cleanup later" }).level, "low");
+});
 test("drafts never send", () => assert.equal(executeLocal("draft_email", { recipient: "test@example.com", subject: "Demo", body: "Hello" }).externalAction, false));
 test("reject reversed event", () => assert.throws(() => executeLocal("draft_event", { title: "Demo", start: "2026-12-26T10:00:00Z", end: "2026-12-26T09:00:00Z" })));
 test("reject whitespace-only fields", () => {
