@@ -31,6 +31,67 @@ export const toolSchemas = {
 
 export const TOOL_NAMES = Object.freeze(Object.keys(toolSchemas));
 
+export const toolCatalog = Object.freeze([
+  {
+    name: "summarize_text",
+    label: "Summarize Text",
+    category: "analysis",
+    description: "Produce a sentence-aware extractive preview with word and reading-time metrics.",
+    fields: ["text"],
+    offlineReady: true,
+    externalAction: false,
+  },
+  {
+    name: "draft_email",
+    label: "Draft Email",
+    category: "communication",
+    description: "Compose a local email draft preview with validated recipient, subject, and body. Never sends.",
+    fields: ["recipient", "subject", "body"],
+    offlineReady: true,
+    externalAction: false,
+  },
+  {
+    name: "draft_event",
+    label: "Draft Event",
+    category: "scheduling",
+    description: "Create a local calendar event preview with ISO timestamps and duration calculation.",
+    fields: ["title", "start", "end"],
+    offlineReady: true,
+    externalAction: false,
+  },
+  {
+    name: "draft_note",
+    label: "Draft Note",
+    category: "notes",
+    description: "Structure a local markdown-ready note preview with normalized tags.",
+    fields: ["title", "content", "tags"],
+    offlineReady: true,
+    externalAction: false,
+  },
+  {
+    name: "extract_action_items",
+    label: "Extract Actions",
+    category: "analysis",
+    description: "Detect checklist items, TODO lines, and action-oriented sentences from text.",
+    fields: ["text"],
+    offlineReady: true,
+    externalAction: false,
+  },
+  {
+    name: "classify_priority",
+    label: "Classify Priority",
+    category: "analysis",
+    description: "Score urgency signals (urgent, high, medium, low) using deterministic heuristics.",
+    fields: ["text"],
+    offlineReady: true,
+    externalAction: false,
+  },
+]);
+
+export function getToolMetadata(name) {
+  return toolCatalog.find((t) => t.name === name) || null;
+}
+
 export function normalizeAllowed(allowed) {
   if (!Array.isArray(allowed) || allowed.length === 0) {
     throw new Error("At least one allowed tool is required");

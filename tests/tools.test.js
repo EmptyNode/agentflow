@@ -1,8 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateStep, executeLocal, normalizeAllowed } from "../server/tools.js";
+import { validateStep, executeLocal, normalizeAllowed, toolCatalog, TOOL_NAMES, getToolMetadata } from "../server/tools.js";
 import { executeApproved, planRun } from "../server/engine.js";
 
+test("toolCatalog matches TOOL_NAMES with preview metadata", () => {
+  assert.deepEqual(toolCatalog.map((t) => t.name).sort(), [...TOOL_NAMES].sort());
+  assert.equal(getToolMetadata("draft_note").category, "notes");
+  assert.equal(getToolMetadata("unknown"), null);
+  assert.ok(toolCatalog.every((t) => t.externalAction === false));
+});
 test("reject unknown tool", () => assert.throws(() => validateStep({ tool: "send_email", args: {} }, ["send_email"])));
 test("normalizeAllowed deduplicates and validates", () => {
   assert.deepEqual(normalizeAllowed(["summarize_text", "summarize_text", "draft_email"]), ["summarize_text", "draft_email"]);
