@@ -29,6 +29,68 @@ function parseArgsJson(raw, toolName, index) {
   }
 }
 
+function buildOfflineEmail(text) {
+  const emailMatch = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  const recipient = emailMatch ? emailMatch[0] : "recipient@example.com";
+  const subject = text.split(/[\r\n.!?]/)[0].trim().slice(0, 72) || "Draft follow-up";
+  return { recipient, subject, body: text.slice(0, 4000) };
+}
+
+function buildOfflineEvent(text) {
+  const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  start.setMinutes(0, 0, 0);
+  const end = new Date(start.getTime() + 60 * 60 * 1000);
+  const title = text.split(/[\r\n.!?]/)[0].trim().slice(0, 80) || "Scheduled preview event";
+  return { title, start: start.toISOString(), end: end.toISOString() };
+}
+
+function buildOfflineNote(text) {
+  const title = text.split(/[\r\n.!?]/)[0].trim().slice(0, 80) || "Quick note";
+  const hashTags = [...text.matchAll(/#([a-zA-Z0-9_-]{2,24})/g)].map((m) => m[1].toLowerCase());
+  return { title, content: text.slice(0, 4000), tags: hashTags.slice(0, 8) };
+}
+
+export function buildOfflinePlan(instruction, allowed) {
+  const lower = instruction.toLowerCase();
+  const steps = [];
+
+  const maybeAdd = (tool, args) => {
+    if (steps.length < 3 && allowed.includes(tool) && !steps.some((s) => s.tool === tool)) {
+      steps.push({ tool, argsJson: JSON.stringify(args) });
+    }
+  };
+
+  if (/\b(email|mail|reply|message|send)\b/i.test(lower) || /@/.test(instruction)) {
+    maybeAdd("draft_email", buildOfflineEmail(instruction));
+  }
+  if (/\b(meeting|event|calendar|schedule|call|sync)\b/i.test(lower)) {
+    maybeAdd("draft_event", buildOfflineEvent(instruction));
+  }
+  if (/\b(note|memo|journal|capture|write down)\b/i.test(lower)) {
+    maybeAdd("draft_note", buildOfflineNote(instruction));
+  }
+  if (/\b(todo|action|task|checklist|follow[-\s]?up)\b/i.test(lower)) {
+    maybeAdd("extract_action_items", { text: instruction });
+  }
+  if (/\b(urgent|priority|triage|severity|important|asap|outage)\b/i.test(lower)) {
+    maybeAdd("classify_priority", { text: instruction });
+  }
+  if (/\b(summary|summarize|tl;?dr|brief|recap)\b/i.test(lower)) {
+    maybeAdd("summarize_text", { text: instruction });
+  }
+
+  // Fallback to first allowed tool so offline mode never throws on valid allowlists
+  if (steps.length === 0) {
+    const fallback = allowed[0];
+    if (fallback === "draft_email") maybeAdd("draft_email", buildOfflineEmail(instruction));
+    else if (fallback === "draft_event") maybeAdd("draft_event", buildOfflineEvent(instruction));
+    else if (fallback === "draft_note") maybeAdd("draft_note", buildOfflineNote(instruction));
+    else maybeAdd(fallback, { text: instruction });
+  }
+
+  return { steps };
+}
+
 export async function planRun(instruction, allowed, model = null) {
   const safeInstruction = String(instruction || "").trim();
   if (!safeInstruction) throw new Error("Instruction cannot be empty");
@@ -46,9 +108,7 @@ export async function planRun(instruction, allowed, model = null) {
           ["human", state.instruction],
         ]);
       } else {
-        raw = {
-          steps: [{ tool: "summarize_text", argsJson: JSON.stringify({ text: state.instruction }) }],
-        };
+        raw = buildOfflinePlan(state.instruction, state.allowed);
       }
 
       if (!raw || !Array.isArray(raw.steps) || raw.steps.length < 1 || raw.steps.length > 3) {
