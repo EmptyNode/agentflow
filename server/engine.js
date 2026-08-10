@@ -79,7 +79,6 @@ export function buildOfflinePlan(instruction, allowed) {
     maybeAdd("summarize_text", { text: instruction });
   }
 
-  // Fallback to first allowed tool so offline mode never throws on valid allowlists
   if (steps.length === 0) {
     const fallback = allowed[0];
     if (fallback === "draft_email") maybeAdd("draft_email", buildOfflineEmail(instruction));
@@ -137,9 +136,18 @@ export async function executeApproved(run, callTool) {
     throw new Error("Invalid plan size");
   }
   const results = [];
-  for (const input of run.plan) {
-    const step = validateStep(input, run.allowed);
-    results.push({ tool: step.tool, result: await callTool(step.tool, step.args) });
+  for (let i = 0; i < run.plan.length; i++) {
+    const step = validateStep(run.plan[i], run.allowed);
+    const started = performance.now();
+    const result = await callTool(step.tool, step.args);
+    const durationMs = Math.max(0, Math.round(performance.now() - started));
+    results.push({
+      stepIndex: i,
+      tool: step.tool,
+      status: "completed",
+      durationMs,
+      result,
+    });
   }
   return results;
 }
