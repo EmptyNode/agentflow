@@ -130,24 +130,36 @@ export async function planRun(instruction, allowed, model = null) {
   return result.plan;
 }
 
-export async function executeApproved(run, callTool) {
+export async function executeApproved(run, callTool, options = {}) {
   if (run.status !== "approved") throw new Error("Explicit approval required");
   if (!Array.isArray(run.plan) || run.plan.length < 1 || run.plan.length > 3) {
     throw new Error("Invalid plan size");
   }
+  const continueOnError = Boolean(options.continueOnError);
   const results = [];
   for (let i = 0; i < run.plan.length; i++) {
     const step = validateStep(run.plan[i], run.allowed);
     const started = performance.now();
-    const result = await callTool(step.tool, step.args);
-    const durationMs = Math.max(0, Math.round(performance.now() - started));
-    results.push({
-      stepIndex: i,
-      tool: step.tool,
-      status: "completed",
-      durationMs,
-      result,
-    });
+    try {
+      const result = await callTool(step.tool, step.args);
+      results.push({
+        stepIndex: i,
+        tool: step.tool,
+        status: "completed",
+        durationMs: Math.max(0, Math.round(performance.now() - started)),
+        result,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Step execution failed";
+      if (!continueOnError) throw new Error(`Step ${i + 1} (${step.tool}) failed: ${message}`);
+      results.push({
+        stepIndex: i,
+        tool: step.tool,
+        status: "failed",
+        durationMs: Math.max(0, Math.round(performance.now() - started)),
+        error: message,
+      });
+    }
   }
   return results;
 }
