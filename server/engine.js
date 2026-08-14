@@ -29,6 +29,14 @@ function parseArgsJson(raw, toolName, index) {
   }
 }
 
+export function validatePlan(plan, allowed) {
+  const normalizedAllowed = normalizeAllowed(allowed);
+  if (!Array.isArray(plan) || plan.length < 1 || plan.length > 3) {
+    throw new Error("Plan must contain between 1 and 3 steps");
+  }
+  return plan.map((step) => validateStep(step, normalizedAllowed));
+}
+
 function buildOfflineEmail(text) {
   const emailMatch = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
   const recipient = emailMatch ? emailMatch[0] : "recipient@example.com";
@@ -132,13 +140,11 @@ export async function planRun(instruction, allowed, model = null) {
 
 export async function executeApproved(run, callTool, options = {}) {
   if (run.status !== "approved") throw new Error("Explicit approval required");
-  if (!Array.isArray(run.plan) || run.plan.length < 1 || run.plan.length > 3) {
-    throw new Error("Invalid plan size");
-  }
+  const plan = validatePlan(run.plan, run.allowed);
   const continueOnError = Boolean(options.continueOnError);
   const results = [];
-  for (let i = 0; i < run.plan.length; i++) {
-    const step = validateStep(run.plan[i], run.allowed);
+  for (let i = 0; i < plan.length; i++) {
+    const step = plan[i];
     const started = performance.now();
     try {
       const result = await callTool(step.tool, step.args);
