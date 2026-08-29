@@ -1,3 +1,13 @@
+export function appendAudit(run, action, detail = null) {
+  const now = new Date().toISOString();
+  const entry = detail ? { action, at: now, detail } : { action, at: now };
+  return {
+    ...run,
+    updatedAt: now,
+    audit: [...(Array.isArray(run.audit) ? run.audit : []), entry],
+  };
+}
+
 export function createMemoryStore() {
   const runs = new Map();
 
@@ -20,7 +30,12 @@ export function createMemoryStore() {
     async claim(id) {
       const run = runs.get(id);
       if (!run || run.status !== "pending") return null;
-      const claimed = { ...structuredClone(run), status: "running" };
+      const now = new Date().toISOString();
+      const claimed = appendAudit(
+        { ...structuredClone(run), status: "running", approvedAt: now },
+        "approved",
+        "Claimed for preview execution"
+      );
       runs.set(id, claimed);
       return structuredClone(claimed);
     },
@@ -32,6 +47,7 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
   const collection = mongoClient.db(dbName).collection("runs");
   await collection.createIndex({ id: 1 }, { unique: true });
   await collection.createIndex({ createdAt: -1 });
+  await collection.createIndex({ status: 1, createdAt: -1 });
 
   return {
     mode: "mongodb",
@@ -50,9 +66,13 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         .toArray();
     },
     async claim(id) {
+      const now = new Date().toISOString();
       return collection.findOneAndUpdate(
         { id, status: "pending" },
-        { $set: { status: "running" } },
+        {
+          $set: { status: "running", approvedAt: now, updatedAt: now },
+          $push: { audit: { action: "approved", at: now, detail: "Claimed for preview execution" } },
+        },
         { returnDocument: "after", projection: { _id: 0 } }
       );
     },
