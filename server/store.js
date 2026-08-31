@@ -1,3 +1,5 @@
+export const RUN_STATUSES = Object.freeze(["pending", "running", "completed", "failed", "rejected"]);
+
 export function appendAudit(run, action, detail = null) {
   const now = new Date().toISOString();
   const entry = detail ? { action, at: now, detail } : { action, at: now };
@@ -6,6 +8,18 @@ export function appendAudit(run, action, detail = null) {
     updatedAt: now,
     audit: [...(Array.isArray(run.audit) ? run.audit : []), entry],
   };
+}
+
+function matchesQuery(run, status, q) {
+  if (status && status !== "all" && run.status !== status) return false;
+  if (q) {
+    const needle = q.toLowerCase();
+    const inInstruction = String(run.instruction || "").toLowerCase().includes(needle);
+    const inTools = Array.isArray(run.plan) && run.plan.some((s) => String(s.tool).toLowerCase().includes(needle));
+    const inId = String(run.id || "").toLowerCase().includes(needle);
+    if (!inInstruction && !inTools && !inId) return false;
+  }
+  return true;
 }
 
 export function createMemoryStore() {
@@ -21,10 +35,13 @@ export function createMemoryStore() {
       const found = runs.get(id);
       return found ? structuredClone(found) : null;
     },
-    async list({ limit = 30 } = {}) {
+    async list({ limit = 30, offset = 0, status = "all", q = "" } = {}) {
+      const safeLimit = Math.min(Math.max(1, Number(limit) || 30), 100);
+      const safeOffset = Math.max(0, Number(offset) || 0);
       return [...runs.values()]
+        .filter((r) => matchesQuery(r, status, q))
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-        .slice(0, limit)
+        .slice(safeOffset, safeOffset + safeLimit)
         .map((r) => structuredClone(r));
     },
     async claim(id) {
@@ -58,11 +75,21 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
     async get(id) {
       return collection.findOne({ id }, { projection: { _id: 0 } });
     },
-    async list({ limit = 30 } = {}) {
+    async list({ limit = 30, offset = 0, status = "all", q = "" } = {}) {
+      const safeLimit = Math.min(Math.max(1, Number(limit) || 30), 100);
+      const safeOffset = Math.max(0, Number(offset) || 0);
+      const filter = {};
+      if (status && status !== "all") filter.status = status;
+      if (q) {
+        const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(escaped, "i");
+        filter.$or = [{ instruction: re }, { id: re }, { "plan.tool": re }];
+      }
       return collection
-        .find({}, { projection: { _id: 0 } })
+        .find(filter, { projection: { _id: 0 } })
         .sort({ createdAt: -1 })
-        .limit(limit)
+        .skip(safeOffset)
+        .limit(safeLimit)
         .toArray();
     },
     async claim(id) {
