@@ -10,6 +10,33 @@ export function appendAudit(run, action, detail = null) {
   };
 }
 
+export function summarizeRuns(runs) {
+  const byStatus = { pending: 0, running: 0, completed: 0, failed: 0, rejected: 0 };
+  const toolCounts = {};
+  let durationSum = 0;
+  let durationCount = 0;
+
+  for (const run of runs) {
+    if (Object.hasOwn(byStatus, run.status)) byStatus[run.status]++;
+    for (const step of run.plan || []) {
+      toolCounts[step.tool] = (toolCounts[step.tool] || 0) + 1;
+    }
+    for (const res of run.results || []) {
+      if (typeof res.durationMs === "number") {
+        durationSum += res.durationMs;
+        durationCount++;
+      }
+    }
+  }
+
+  return {
+    total: runs.length,
+    byStatus,
+    toolCounts,
+    avgStepDurationMs: durationCount > 0 ? Math.round(durationSum / durationCount) : 0,
+  };
+}
+
 function matchesQuery(run, status, q) {
   if (status && status !== "all" && run.status !== status) return false;
   if (q) {
@@ -43,6 +70,9 @@ export function createMemoryStore() {
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .slice(safeOffset, safeOffset + safeLimit)
         .map((r) => structuredClone(r));
+    },
+    async stats() {
+      return summarizeRuns([...runs.values()]);
     },
     async claim(id) {
       const run = runs.get(id);
@@ -91,6 +121,10 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         .skip(safeOffset)
         .limit(safeLimit)
         .toArray();
+    },
+    async stats() {
+      const all = await collection.find({}, { projection: { _id: 0, status: 1, plan: 1, results: 1 } }).toArray();
+      return summarizeRuns(all);
     },
     async claim(id) {
       const now = new Date().toISOString();
