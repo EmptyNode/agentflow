@@ -86,6 +86,42 @@ export function createMemoryStore() {
       runs.set(id, claimed);
       return structuredClone(claimed);
     },
+    async reject(id, reason = "") {
+      const run = runs.get(id);
+      if (!run || run.status !== "pending") return null;
+      const now = new Date().toISOString();
+      const cleanReason = String(reason || "").trim().slice(0, 300);
+      const rejected = appendAudit(
+        {
+          ...structuredClone(run),
+          status: "rejected",
+          rejectedAt: now,
+          ...(cleanReason ? { rejectionReason: cleanReason } : {}),
+        },
+        "rejected",
+        cleanReason || "Rejected by reviewer"
+      );
+      runs.set(id, rejected);
+      return structuredClone(rejected);
+    },
+    async updatePlan(id, plan) {
+      const run = runs.get(id);
+      if (!run || run.status !== "pending") return null;
+      const updated = appendAudit(
+        { ...structuredClone(run), plan: structuredClone(plan) },
+        "plan_edited",
+        `Updated ${plan.length} step${plan.length === 1 ? "" : "s"}`
+      );
+      runs.set(id, updated);
+      return structuredClone(updated);
+    },
+    async remove(id) {
+      const run = runs.get(id);
+      if (!run) return { deleted: false, reason: "missing" };
+      if (run.status === "running") return { deleted: false, reason: "running" };
+      runs.delete(id);
+      return { deleted: true };
+    },
     async close() {},
   };
 }
@@ -136,6 +172,44 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         },
         { returnDocument: "after", projection: { _id: 0 } }
       );
+    },
+    async reject(id, reason = "") {
+      const now = new Date().toISOString();
+      const cleanReason = String(reason || "").trim().slice(0, 300);
+      const setFields = { status: "rejected", rejectedAt: now, updatedAt: now };
+      if (cleanReason) setFields.rejectionReason = cleanReason;
+      return collection.findOneAndUpdate(
+        { id, status: "pending" },
+        {
+          $set: setFields,
+          $push: { audit: { action: "rejected", at: now, detail: cleanReason || "Rejected by reviewer" } },
+        },
+        { returnDocument: "after", projection: { _id: 0 } }
+      );
+    },
+    async updatePlan(id, plan) {
+      const now = new Date().toISOString();
+      return collection.findOneAndUpdate(
+        { id, status: "pending" },
+        {
+          $set: { plan, updatedAt: now },
+          $push: {
+            audit: {
+              action: "plan_edited",
+              at: now,
+              detail: `Updated ${plan.length} step${plan.length === 1 ? "" : "s"}`,
+            },
+          },
+        },
+        { returnDocument: "after", projection: { _id: 0 } }
+      );
+    },
+    async remove(id) {
+      const existing = await collection.findOne({ id }, { projection: { status: 1 } });
+      if (!existing) return { deleted: false, reason: "missing" };
+      if (existing.status === "running") return { deleted: false, reason: "running" };
+      const res = await collection.deleteOne({ id, status: { $ne: "running" } });
+      return res.deletedCount === 1 ? { deleted: true } : { deleted: false, reason: "running" };
     },
     async close() {
       await mongoClient.close();
