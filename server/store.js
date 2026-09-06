@@ -86,6 +86,18 @@ export function createMemoryStore() {
       runs.set(id, claimed);
       return structuredClone(claimed);
     },
+    async prepareRetry(id) {
+      const run = runs.get(id);
+      if (!run || run.status !== "failed") return null;
+      const next = structuredClone(run);
+      delete next.error;
+      delete next.results;
+      next.status = "running";
+      next.retryCount = (next.retryCount || 0) + 1;
+      const retried = appendAudit(next, "retried", `Retry attempt #${next.retryCount}`);
+      runs.set(id, retried);
+      return structuredClone(retried);
+    },
     async reject(id, reason = "") {
       const run = runs.get(id);
       if (!run || run.status !== "pending") return null;
@@ -172,6 +184,20 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         },
         { returnDocument: "after", projection: { _id: 0 } }
       );
+    },
+    async prepareRetry(id) {
+      const now = new Date().toISOString();
+      const updated = await collection.findOneAndUpdate(
+        { id, status: "failed" },
+        {
+          $set: { status: "running", updatedAt: now },
+          $unset: { error: "", results: "" },
+          $inc: { retryCount: 1 },
+          $push: { audit: { action: "retried", at: now, detail: "Retry requested" } },
+        },
+        { returnDocument: "after", projection: { _id: 0 } }
+      );
+      return updated;
     },
     async reject(id, reason = "") {
       const now = new Date().toISOString();
