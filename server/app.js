@@ -4,11 +4,12 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { planRun, executeApproved } from "./engine.js";
 import { callPreviewTool } from "./mcp-client.js";
-import { TOOL_NAMES } from "./tools.js";
+import { TOOL_NAMES, toolCatalog } from "./tools.js";
 import { appendAudit } from "./store.js";
 import { securityHeaders, requestId, createRateLimiter } from "./middleware.js";
 
 const toolEnum = z.enum(TOOL_NAMES);
+
 const createRunSchema = z.object({
   instruction: z.string().trim().min(1).max(4000),
   allowed: z.array(toolEnum).min(1).max(TOOL_NAMES.length),
@@ -36,7 +37,20 @@ export function createApp({
   app.use(express.json({ limit: bodyLimit }));
   app.use("/api", createRateLimiter({ max: rateLimitMax, windowMs: rateLimitWindowMs }));
 
-  app.get("/api/tools", (req, res) => res.json(TOOL_NAMES));
+  app.get("/api/health", (req, res) => {
+    res.json({
+      status: "ok",
+      version: "0.2.0",
+      storeMode: store.mode,
+      plannerMode: model ? "llm" : "offline",
+      uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+    });
+  });
+
+  app.get("/api/tools", (req, res) => {
+    if (req.query.format === "names") return res.json(TOOL_NAMES);
+    res.json(toolCatalog);
+  });
 
   app.get("/api/runs", route(async (req, res) => {
     const runs = await store.list({ limit: 30 });
@@ -77,10 +91,18 @@ export function createApp({
     }
     let finalized;
     try {
-      const results = await executeApproved({ ...run, status: "approved" }, runTool);
+      const continueOnError = Boolean(req.body?.continueOnError);
+      const results = await executeApproved({ ...run, status: "approved" }, runTool, { continueOnError });
+      const hasFailure = results.some((r) => r.status === "failed");
       finalized = appendAudit(
-        { ...run, results, status: "completed", completedAt: new Date().toISOString() },
-        "completed",
+        {
+          ...run,
+          results,
+          status: hasFailure ? "failed" : "completed",
+          completedAt: new Date().toISOString(),
+          ...(hasFailure ? { error: "One or more preview steps failed" } : {}),
+        },
+        hasFailure ? "failed" : "completed",
         `Executed ${results.length} preview step${results.length === 1 ? "" : "s"}`
       );
     } catch (error) {
