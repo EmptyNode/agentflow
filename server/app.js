@@ -7,6 +7,7 @@ import { callPreviewTool } from "./mcp-client.js";
 import { TOOL_NAMES, toolCatalog } from "./tools.js";
 import { appendAudit } from "./store.js";
 import { securityHeaders, requestId, createRateLimiter } from "./middleware.js";
+import { promptTemplates } from "./templates.js";
 
 const toolEnum = z.enum(TOOL_NAMES);
 
@@ -51,6 +52,12 @@ export function createApp({
     if (req.query.format === "names") return res.json(TOOL_NAMES);
     res.json(toolCatalog);
   });
+
+  app.get("/api/templates", (req, res) => res.json(promptTemplates));
+
+  app.get("/api/stats", route(async (req, res) => {
+    res.json(await store.stats());
+  }));
 
   app.get("/api/runs", route(async (req, res) => {
     const runs = await store.list({ limit: 30 });
