@@ -5,7 +5,7 @@ import { z } from "zod";
 import { planRun, executeApproved } from "./engine.js";
 import { callPreviewTool } from "./mcp-client.js";
 import { TOOL_NAMES, toolCatalog } from "./tools.js";
-import { appendAudit } from "./store.js";
+import { appendAudit, RUN_STATUSES } from "./store.js";
 import { securityHeaders, requestId, createRateLimiter } from "./middleware.js";
 import { promptTemplates } from "./templates.js";
 
@@ -60,8 +60,18 @@ export function createApp({
   }));
 
   app.get("/api/runs", route(async (req, res) => {
-    const runs = await store.list({ limit: 30 });
-    res.json(runs);
+    const rawStatus = typeof req.query.status === "string" ? req.query.status : "all";
+    const status = rawStatus === "all" || RUN_STATUSES.includes(rawStatus) ? rawStatus : "all";
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 120) : "";
+    const limit = Math.min(Math.max(1, Number(req.query.limit) || 30), 100);
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    res.json(await store.list({ limit, offset, status, q }));
+  }));
+
+  app.get("/api/runs/:id", route(async (req, res) => {
+    const run = await store.get(req.params.id);
+    if (!run) return res.status(404).json({ error: "Run not found", code: "NOT_FOUND" });
+    res.json(run);
   }));
 
   app.post("/api/runs", route(async (req, res) => {
