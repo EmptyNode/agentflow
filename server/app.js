@@ -2,7 +2,7 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { planRun, executeApproved } from "./engine.js";
+import { planRun, executeApproved, validatePlan } from "./engine.js";
 import { callPreviewTool } from "./mcp-client.js";
 import { TOOL_NAMES, toolCatalog } from "./tools.js";
 import { appendAudit, RUN_STATUSES } from "./store.js";
@@ -14,6 +14,13 @@ const toolEnum = z.enum(TOOL_NAMES);
 const createRunSchema = z.object({
   instruction: z.string().trim().min(1).max(4000),
   allowed: z.array(toolEnum).min(1).max(TOOL_NAMES.length),
+});
+
+const updatePlanSchema = z.object({
+  plan: z.array(z.object({
+    tool: toolEnum,
+    args: z.record(z.unknown()),
+  })).min(1).max(3),
 });
 
 const route = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -96,6 +103,21 @@ export function createApp({
     );
     await store.save(run);
     res.status(201).json(run);
+  }));
+
+  app.patch("/api/runs/:id", route(async (req, res) => {
+    const existing = await store.get(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Run not found", code: "NOT_FOUND" });
+    if (existing.status !== "pending") {
+      return res.status(409).json({ error: "Only pending runs can be edited", code: "INVALID_STATE" });
+    }
+    const { plan } = updatePlanSchema.parse(req.body);
+    const validated = validatePlan(plan, existing.allowed);
+    const updated = await store.updatePlan(req.params.id, validated);
+    if (!updated) {
+      return res.status(409).json({ error: "Run is no longer pending", code: "INVALID_STATE" });
+    }
+    res.json(updated);
   }));
 
   app.post("/api/runs/:id/approve", route(async (req, res) => {
