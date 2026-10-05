@@ -23,6 +23,10 @@ const updatePlanSchema = z.object({
   })).min(1).max(3),
 });
 
+const rejectSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
+}).optional();
+
 const route = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 export function createApp({
@@ -154,6 +158,25 @@ export function createApp({
     }
     await store.save(finalized);
     res.json(finalized);
+  }));
+
+  app.post("/api/runs/:id/reject", route(async (req, res) => {
+    const parsed = rejectSchema.parse(req.body);
+    const rejected = await store.reject(req.params.id, parsed?.reason || "");
+    if (!rejected) {
+      return res.status(409).json({ error: "Run missing or not pending", code: "INVALID_STATE" });
+    }
+    res.json(rejected);
+  }));
+
+  app.delete("/api/runs/:id", route(async (req, res) => {
+    const outcome = await store.remove(req.params.id);
+    if (!outcome.deleted) {
+      const status = outcome.reason === "running" ? 409 : 404;
+      const error = outcome.reason === "running" ? "Cannot delete a running task" : "Run not found";
+      return res.status(status).json({ error, code: outcome.reason === "running" ? "INVALID_STATE" : "NOT_FOUND" });
+    }
+    res.json({ deleted: true, id: req.params.id });
   }));
 
   app.locals.startedAt = startedAt;
