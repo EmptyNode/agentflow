@@ -179,6 +179,51 @@ export function createApp({
     res.json({ deleted: true, id: req.params.id });
   }));
 
+  app.post("/api/runs/:id/retry", route(async (req, res) => {
+    const run = await store.prepareRetry(req.params.id);
+    if (!run) {
+      return res.status(409).json({ error: "Only failed runs can be retried", code: "INVALID_STATE" });
+    }
+    let finalized;
+    try {
+      const results = await executeApproved({ ...run, status: "approved" }, runTool);
+      finalized = appendAudit(
+        { ...run, results, status: "completed", completedAt: new Date().toISOString() },
+        "completed",
+        `Retry succeeded (${results.length} step${results.length === 1 ? "" : "s"})`
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Retry failed";
+      finalized = appendAudit({ ...run, status: "failed", error: msg }, "failed", msg);
+    }
+    await store.save(finalized);
+    res.json(finalized);
+  }));
+
+  app.post("/api/runs/:id/duplicate", route(async (req, res) => {
+    const source = await store.get(req.params.id);
+    if (!source) return res.status(404).json({ error: "Run not found", code: "NOT_FOUND" });
+    const now = new Date().toISOString();
+    const copy = appendAudit(
+      {
+        id: randomUUID(),
+        instruction: source.instruction,
+        allowed: [...source.allowed],
+        plan: structuredClone(source.plan),
+        status: "pending",
+        plannerMode: source.plannerMode || "offline",
+        duplicatedFrom: source.id,
+        createdAt: now,
+        updatedAt: now,
+        audit: [],
+      },
+      "duplicated",
+      `Cloned from run ${source.id}`
+    );
+    await store.save(copy);
+    res.status(201).json(copy);
+  }));
+
   app.locals.startedAt = startedAt;
   app.use("/api", (req, res) => {
     res.status(404).json({ error: "API route not found", code: "NOT_FOUND" });
