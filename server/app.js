@@ -8,6 +8,7 @@ import { TOOL_NAMES, toolCatalog } from "./tools.js";
 import { appendAudit, RUN_STATUSES } from "./store.js";
 import { securityHeaders, requestId, createRateLimiter } from "./middleware.js";
 import { promptTemplates } from "./templates.js";
+import { formatRunJson, formatRunMarkdown } from "./exporter.js";
 
 const toolEnum = z.enum(TOOL_NAMES);
 
@@ -222,6 +223,20 @@ export function createApp({
     );
     await store.save(copy);
     res.status(201).json(copy);
+  }));
+
+  app.get("/api/runs/:id/export", route(async (req, res) => {
+    const run = await store.get(req.params.id);
+    if (!run) return res.status(404).json({ error: "Run not found", code: "NOT_FOUND" });
+    const format = req.query.format === "markdown" || req.query.format === "md" ? "markdown" : "json";
+    if (format === "markdown") {
+      res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="agentflow-${run.id}.md"`);
+      return res.send(formatRunMarkdown(run));
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="agentflow-${run.id}.json"`);
+    return res.send(formatRunJson(run));
   }));
 
   app.locals.startedAt = startedAt;
