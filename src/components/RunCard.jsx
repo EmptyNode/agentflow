@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { apiClient } from "../api/client.js";
 import { formatRelativeTime } from "../utils/format.js";
+import { copyText } from "../utils/clipboard.js";
 import { PreviewResult } from "./PreviewResult.jsx";
 import { AuditTimeline } from "./AuditTimeline.jsx";
 import { PlanEditor } from "./PlanEditor.jsx";
@@ -14,6 +15,7 @@ export function RunCard({
   onRetry,
   onDuplicate,
   onRequestDelete,
+  onCopied,
 }) {
   const [editing, setEditing] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
@@ -21,6 +23,15 @@ export function RunCard({
   const handleSave = async (nextPlan) => {
     const ok = await onSavePlan(run.id, nextPlan);
     if (ok) setEditing(false);
+  };
+
+  const handleCopy = async () => {
+    try {
+      await copyText(run.plan);
+      onCopied?.("Plan JSON copied to clipboard.");
+    } catch {
+      onCopied?.("Unable to access clipboard.", "error");
+    }
   };
 
   return (
@@ -39,9 +50,12 @@ export function RunCard({
 
       <div className="section-label-row">
         <span className="field-hint">Planned steps ({run.plan?.length || 0})</span>
-        <button type="button" className="link-btn" onClick={() => setShowRaw((v) => !v)}>
-          {showRaw ? "Hide JSON" : "Show JSON"}
-        </button>
+        <div className="meta-row">
+          <button type="button" className="link-btn" onClick={handleCopy}>Copy JSON</button>
+          <button type="button" className="link-btn" onClick={() => setShowRaw((v) => !v)}>
+            {showRaw ? "Hide full JSON" : "Show full JSON"}
+          </button>
+        </div>
       </div>
 
       {editing ? (
