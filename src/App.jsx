@@ -13,7 +13,9 @@ import {
   setFilterStatus,
   setSearch,
   clearToast,
+  setToast,
 } from "./store/runsSlice.js";
+import { downloadTextFile } from "./utils/format.js";
 import { Header } from "./components/Header.jsx";
 import { StatsBar } from "./components/StatsBar.jsx";
 import { TaskForm } from "./components/TaskForm.jsx";
@@ -62,6 +64,13 @@ export function App() {
     setModal(null);
   };
 
+  const handleExportAll = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const payload = JSON.stringify({ exportedAt: new Date().toISOString(), count: items.length, runs: items }, null, 2);
+    downloadTextFile(`agentflow-runs-${stamp}.json`, payload, "application/json");
+    dispatch(setToast({ kind: "success", message: `Exported ${items.length} run${items.length === 1 ? "" : "s"}.` }));
+  };
+
   const filtered = filterStatus !== "all" || search.trim().length > 0;
 
   return (
@@ -92,6 +101,7 @@ export function App() {
           count={items.length}
           onStatusChange={(value) => dispatch(setFilterStatus(value))}
           onSearchChange={(value) => dispatch(setSearch(value))}
+          onExportAll={handleExportAll}
         />
 
         {loading && <p className="field-hint">Loading runs...</p>}
@@ -116,6 +126,7 @@ export function App() {
             onRetry={(id) => dispatch(retryRunThunk(id))}
             onDuplicate={(id) => dispatch(duplicateRunThunk(id))}
             onRequestDelete={(r) => setModal({ type: "delete", run: r })}
+            onCopied={(message, kind = "success") => dispatch(setToast({ kind, message }))}
           />
         ))}
       </section>
