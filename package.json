@@ -11,7 +11,9 @@
     "dev:api": "node --watch server/index.js",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "test": "node --test"
+    "test": "node --test",
+    "check:syntax": "node --check server/index.js && node --check server/app.js && node --check server/config.js && node --check server/engine.js && node --check server/exporter.js && node --check server/mcp.js && node --check server/mcp-client.js && node --check server/middleware.js && node --check server/store.js && node --check server/templates.js && node --check server/tools.js",
+    "check": "npm run check:syntax && npm test && npm run build"
   },
   "dependencies": {
     "@langchain/langgraph": "^0.2.0",
