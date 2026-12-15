@@ -12,5 +12,8 @@ jobs:
         with:
           node-version: '20'
       - run: npm install --no-audit --no-fund
+      - run: npm run check:syntax
       - run: npm test
       - run: npm run build
+      - name: Verify production bundle exists
+        run: test -f dist/index.html
