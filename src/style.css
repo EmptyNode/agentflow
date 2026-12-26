@@ -106,6 +106,16 @@ strong { color: var(--accent); }
   gap: 16px;
   flex-wrap: wrap;
 }
+.demo-banner {
+  background: var(--warning-bg);
+  border: 1px solid var(--warning);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 13px;
+}
+.demo-banner strong { color: var(--warning); }
 .subtitle { color: var(--text-muted); margin: 6px 0 0; }
 .header-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .health-pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

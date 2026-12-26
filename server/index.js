@@ -30,6 +30,7 @@ const app = createApp({
   mcpTimeoutMs: config.mcpTimeoutMs,
   rateLimitMax: config.rateLimitMax,
   rateLimitWindowMs: config.rateLimitWindowMs,
+  trustProxy: config.trustProxy,
 });
 
 const server = app.listen(config.port, config.host, () => {

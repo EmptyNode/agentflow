@@ -1,5 +1,6 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { planRun, executeApproved, validatePlan } from "./engine.js";
@@ -38,6 +39,7 @@ export function createApp({
   mcpTimeoutMs = 10000,
   rateLimitMax = 120,
   rateLimitWindowMs = 60000,
+  trustProxy = false,
   staticDir = fileURLToPath(new URL("../dist/", import.meta.url)),
 } = {}) {
   const app = express();
@@ -45,6 +47,7 @@ export function createApp({
   const runTool = (name, args) => callTool(name, args, { timeoutMs: mcpTimeoutMs });
 
   app.disable("x-powered-by");
+  if (trustProxy) app.set("trust proxy", 1);
   app.use(securityHeaders);
   app.use(requestId);
   app.use(express.json({ limit: bodyLimit }));
@@ -246,6 +249,12 @@ export function createApp({
 
   if (staticDir) {
     app.use(express.static(staticDir));
+    app.get("*", (req, res, next) => {
+      if (req.path.startsWith("/api/")) return next();
+      res.sendFile(path.join(staticDir, "index.html"), (err) => {
+        if (err) next();
+      });
+    });
   }
 
   app.use((err, req, res, next) => {
