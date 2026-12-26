@@ -20,6 +20,9 @@ export function RunCard({
   const [editing, setEditing] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
 
+  const hasCalendarStep = (run.plan || []).some((s) => s.tool === "draft_event" || s.tool === "create_event");
+  const hasRealAction = (run.plan || []).some((s) => s.tool === "send_email" || s.tool === "create_event");
+
   const handleSave = async (nextPlan) => {
     const ok = await onSavePlan(run.id, nextPlan);
     if (ok) setEditing(false);
@@ -39,7 +42,8 @@ export function RunCard({
       <div className="run-head">
         <div className="meta-row">
           <span className={`badge badge-${run.status}`}>{run.status}</span>
-          <span className="pill">{run.plannerMode || "offline"}</span>
+          <span className="pill">{run.plannerProvider || run.plannerMode || "offline"}</span>
+          {hasRealAction && <span className="pill pill-real">real action</span>}
           {run.retryCount > 0 && <span className="pill">retries: {run.retryCount}</span>}
           <span className="field-hint">{formatRelativeTime(run.createdAt)}</span>
         </div>
@@ -90,7 +94,7 @@ export function RunCard({
         {run.status === "pending" && !editing && (
           <>
             <button type="button" disabled={busy} onClick={() => onApprove(run.id)}>
-              Approve preview
+              {hasRealAction ? "Approve & execute" : "Approve preview"}
             </button>
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => setEditing(true)}>
               Edit plan
@@ -108,6 +112,9 @@ export function RunCard({
         <button type="button" className="btn-ghost" disabled={busy} onClick={() => onDuplicate(run.id)}>
           Clone
         </button>
+        {hasCalendarStep && (
+          <a className="btn-link" href={apiClient.calendarIcsUrl(run.id)}>Download .ics</a>
+        )}
         <a className="btn-link" href={apiClient.exportRunUrl(run.id, "json")}>JSON</a>
         <a className="btn-link" href={apiClient.exportRunUrl(run.id, "markdown")}>Markdown</a>
         {run.status !== "running" && (

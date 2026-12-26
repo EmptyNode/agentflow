@@ -7,7 +7,8 @@ test("toolCatalog matches TOOL_NAMES with preview metadata", () => {
   assert.deepEqual(toolCatalog.map((t) => t.name).sort(), [...TOOL_NAMES].sort());
   assert.equal(getToolMetadata("draft_note").category, "notes");
   assert.equal(getToolMetadata("unknown"), null);
-  assert.ok(toolCatalog.every((t) => t.externalAction === false));
+  assert.ok(toolCatalog.filter((t) => ["send_email", "create_event"].includes(t.name)).every((t) => t.externalAction === true));
+  assert.ok(toolCatalog.filter((t) => !["send_email", "create_event"].includes(t.name)).every((t) => t.externalAction === false));
 });
 test("reject unknown tool", () => assert.throws(() => validateStep({ tool: "send_email", args: {} }, ["send_email"])));
 test("normalizeAllowed deduplicates and validates", () => {

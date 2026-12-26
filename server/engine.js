@@ -40,7 +40,7 @@ export function validatePlan(plan, allowed) {
 function buildOfflineEmail(text) {
   const emailMatch = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
   const recipient = emailMatch ? emailMatch[0] : "recipient@example.com";
-  const subject = text.split(/[\r\n.!?]/)[0].trim().slice(0, 72) || "Draft follow-up";
+  const subject = text.split(/[\r\n.!?]/)[0].trim().slice(0, 72) || "Follow-up from AgentFlow";
   return { recipient, subject, body: text.slice(0, 4000) };
 }
 
@@ -48,7 +48,7 @@ function buildOfflineEvent(text) {
   const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
   start.setMinutes(0, 0, 0);
   const end = new Date(start.getTime() + 60 * 60 * 1000);
-  const title = text.split(/[\r\n.!?]/)[0].trim().slice(0, 80) || "Scheduled preview event";
+  const title = text.split(/[\r\n.!?]/)[0].trim().slice(0, 80) || "Scheduled event";
   return { title, start: start.toISOString(), end: end.toISOString() };
 }
 
@@ -69,10 +69,12 @@ export function buildOfflinePlan(instruction, allowed) {
   };
 
   if (/\b(email|mail|reply|message|send)\b/i.test(lower) || /@/.test(instruction)) {
-    maybeAdd("draft_email", buildOfflineEmail(instruction));
+    if (allowed.includes("send_email")) maybeAdd("send_email", buildOfflineEmail(instruction));
+    else maybeAdd("draft_email", buildOfflineEmail(instruction));
   }
   if (/\b(meeting|event|calendar|schedule|call|sync)\b/i.test(lower)) {
-    maybeAdd("draft_event", buildOfflineEvent(instruction));
+    if (allowed.includes("create_event")) maybeAdd("create_event", buildOfflineEvent(instruction));
+    else maybeAdd("draft_event", buildOfflineEvent(instruction));
   }
   if (/\b(note|memo|journal|capture|write down)\b/i.test(lower)) {
     maybeAdd("draft_note", buildOfflineNote(instruction));
@@ -89,8 +91,8 @@ export function buildOfflinePlan(instruction, allowed) {
 
   if (steps.length === 0) {
     const fallback = allowed[0];
-    if (fallback === "draft_email") maybeAdd("draft_email", buildOfflineEmail(instruction));
-    else if (fallback === "draft_event") maybeAdd("draft_event", buildOfflineEvent(instruction));
+    if (fallback === "draft_email" || fallback === "send_email") maybeAdd(fallback, buildOfflineEmail(instruction));
+    else if (fallback === "draft_event" || fallback === "create_event") maybeAdd(fallback, buildOfflineEvent(instruction));
     else if (fallback === "draft_note") maybeAdd("draft_note", buildOfflineNote(instruction));
     else maybeAdd(fallback, { text: instruction });
   }
@@ -110,7 +112,13 @@ export async function planRun(instruction, allowed, model = null) {
         raw = await model.withStructuredOutput(planSchema).invoke([
           [
             "system",
-            `Return one to three local preview tool calls only. Allowed tools: ${state.allowed.join(", ")}. Arguments must be valid JSON strings. Never execute external actions.`,
+            `Return 1 to 3 tool calls strictly from the allowed list: ${state.allowed.join(", ")}. ` +
+              `Each argsJson must be a valid JSON object string matching the tool schema: ` +
+              `draft_email/send_email: {recipient, subject, body}; ` +
+              `draft_event/create_event: {title, start, end (ISO 8601 with timezone offset), optional description, location}; ` +
+              `draft_note: {title, content, optional tags[]}; ` +
+              `summarize_text/extract_action_items/classify_priority: {text}. ` +
+              `Never execute actions directly; plans require user approval. Current UTC time: ${new Date().toISOString()}.`,
           ],
           ["human", state.instruction],
         ]);

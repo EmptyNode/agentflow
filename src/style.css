@@ -62,7 +62,7 @@ form, article {
   margin-bottom: 16px;
   box-shadow: var(--shadow);
 }
-textarea, input[type="text"], input[type="search"] {
+input[type="text"], input[type="email"], input[type="password"], input[type="search"], textarea {
   display: block;
   width: 100%;
   margin: 8px 0;
@@ -247,6 +247,54 @@ strong { color: var(--accent); }
 .badge-pending { background: var(--warning-bg); color: var(--warning); }
 .badge-running { background: var(--info-bg); color: var(--accent); }
 .badge-completed { background: var(--success-bg); color: var(--success); }
+.badge-real { background: rgba(16, 185, 129, 0.22); color: var(--success); border: 1px solid var(--success); }
+.pill-real { background: var(--success-bg); color: var(--success); }
+.tool-card-dim { opacity: 0.78; }
+
+.auth-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.auth-card {
+  width: 100%;
+  max-width: 480px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+  box-shadow: var(--shadow);
+}
+.auth-tabs { margin: 18px 0 12px; }
+.auth-form {
+  margin: 0 0 16px;
+  padding: 16px;
+  box-shadow: none;
+  background: var(--bg);
+}
+.integrations-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.integration-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.integration-name { color: var(--text-muted); font-weight: 600; }
+.integration-val { color: var(--text); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot-on { background: var(--success); }
+.dot-off { background: var(--warning); }
 .badge-failed { background: var(--danger-bg); color: var(--danger); }
 .badge-rejected { background: var(--bg-subtle); color: var(--text-muted); }
 .badge-priority-urgent { background: var(--danger-bg); color: var(--danger); }

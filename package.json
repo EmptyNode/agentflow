@@ -1,6 +1,6 @@
 {
   "name": "agentflow-portfolio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,19 +12,20 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "test": "node --test",
-    "check:syntax": "node --check server/index.js && node --check server/app.js && node --check server/config.js && node --check server/engine.js && node --check server/exporter.js && node --check server/mcp.js && node --check server/mcp-client.js && node --check server/middleware.js && node --check server/store.js && node --check server/templates.js && node --check server/tools.js",
+    "check:syntax": "node --check server/index.js && node --check server/app.js && node --check server/auth.js && node --check server/config.js && node --check server/engine.js && node --check server/exporter.js && node --check server/mcp.js && node --check server/mcp-client.js && node --check server/middleware.js && node --check server/store.js && node --check server/templates.js && node --check server/tools.js && node --check server/integrations/llm.js && node --check server/integrations/email.js && node --check server/integrations/calendar.js",
     "check": "npm run check:syntax && npm test && npm run build"
   },
   "dependencies": {
-    "@langchain/langgraph": "^0.2.0",
     "@langchain/core": "^0.3.0",
+    "@langchain/langgraph": "^0.2.0",
     "@langchain/openai": "^0.3.0",
     "@modelcontextprotocol/sdk": "^1.12.0",
+    "@reduxjs/toolkit": "^2.5.0",
     "express": "^4.21.0",
     "mongodb": "^6.12.0",
+    "nodemailer": "^11.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "@reduxjs/toolkit": "^2.5.0",
     "react-redux": "^9.2.0",
     "zod": "^3.25.0"
   },

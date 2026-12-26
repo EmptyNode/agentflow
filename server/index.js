@@ -2,8 +2,15 @@ import { MongoClient } from "mongodb";
 import { loadConfig } from "./config.js";
 import { createMemoryStore, createMongoStore } from "./store.js";
 import { createApp } from "./app.js";
+import { createLlmModel } from "./integrations/llm.js";
+import { getEmailStatus, sendEmail } from "./integrations/email.js";
+import { getCalendarStatus, createGoogleCalendarEvent } from "./integrations/calendar.js";
 
 const config = loadConfig();
+
+if (config.sessionSecretEphemeral) {
+  console.warn("WARNING: SESSION_SECRET is not set. Using an ephemeral secret; sessions will reset on restart.");
+}
 
 let store;
 if (config.mongoUri) {
@@ -13,19 +20,27 @@ if (config.mongoUri) {
   store = createMemoryStore();
 }
 
-let model = null;
-if (config.openaiApiKey) {
-  const { ChatOpenAI } = await import("@langchain/openai");
-  model = new ChatOpenAI({
-    model: config.llmModel,
-    temperature: 0,
-    timeout: config.llmTimeoutMs,
-  });
+const { model, status: llmStatus } = await createLlmModel(config);
+const emailStatus = getEmailStatus(config);
+const calendarStatus = getCalendarStatus(config);
+
+async function executeAction(tool, args) {
+  if (tool === "send_email") return sendEmail(args, config);
+  if (tool === "create_event") return createGoogleCalendarEvent(args, config);
+  throw new Error(`Unsupported external action tool: ${tool}`);
 }
 
 const app = createApp({
   store,
   model,
+  llmStatus,
+  emailStatus,
+  calendarStatus,
+  executeAction,
+  sessionSecret: config.sessionSecret,
+  sessionTtlSeconds: config.sessionTtlSeconds,
+  cookieSecure: config.cookieSecure,
+  requireAuth: config.requireAuth,
   bodyLimit: config.bodyLimit,
   mcpTimeoutMs: config.mcpTimeoutMs,
   rateLimitMax: config.rateLimitMax,
@@ -35,7 +50,8 @@ const app = createApp({
 
 const server = app.listen(config.port, config.host, () => {
   console.log(
-    `AgentFlow API listening on http://${config.host}:${config.port} (store=${store.mode}, planner=${model ? "llm" : "offline"})`
+    `AgentFlow listening on http://${config.host}:${config.port} ` +
+    `(store=${store.mode}, llm=${llmStatus.provider}, email=${emailStatus.provider}, calendar=${calendarStatus.provider}, auth=${config.requireAuth ? "on" : "off"})`
   );
 });
 

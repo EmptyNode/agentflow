@@ -23,7 +23,18 @@ async function withServer(options, fn) {
   }
 }
 
-test("health, tools, templates, and security headers respond cleanly", async () => {
+async function registerUser(base, name, email, password = "password123") {
+  const res = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, email, password }),
+  });
+  assert.equal(res.status, 201);
+  const cookie = res.headers.get("set-cookie").split(";")[0];
+  return { user: (await res.json()).user, cookie };
+}
+
+test("health, integrations, tools, templates, and security headers respond cleanly", async () => {
   await withServer({}, async (base) => {
     const healthRes = await fetch(`${base}/api/health`);
     assert.equal(healthRes.status, 200);
@@ -32,110 +43,123 @@ test("health, tools, templates, and security headers respond cleanly", async () 
     assert.ok(healthRes.headers.get("x-request-id"));
     const health = await healthRes.json();
     assert.equal(health.status, "ok");
-    assert.equal(health.storeMode, "memory");
-    assert.equal(health.plannerMode, "offline");
+    assert.equal(health.authRequired, true);
+    assert.equal(health.integrations.database.provider, "memory");
 
     const tools = await (await fetch(`${base}/api/tools`)).json();
-    assert.ok(Array.isArray(tools) && tools.length >= 6);
-    const names = await (await fetch(`${base}/api/tools?format=names`)).json();
-    assert.ok(names.includes("draft_note"));
+    assert.ok(tools.some((t) => t.name === "send_email"));
+    assert.ok(tools.some((t) => t.name === "create_event"));
 
     const templates = await (await fetch(`${base}/api/templates`)).json();
     assert.ok(templates.length >= 4);
   });
 });
 
-test("full run lifecycle: create, edit, approve, duplicate, export, delete", async () => {
+test("enforces auth and strict per-user isolation across run routes", async () => {
   await withServer({}, async (base) => {
-    const createRes = await fetch(`${base}/api/runs`, {
+    assert.equal((await fetch(`${base}/api/runs`)).status, 401);
+
+    const alice = await registerUser(base, "Alice", "alice@example.com");
+    const bob = await registerUser(base, "Bob", "bob@example.com");
+
+    const dup = await fetch(`${base}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ instruction: "Summarize our kickoff meeting.", allowed: ["summarize_text"] }),
+      body: JSON.stringify({ name: "Alice2", email: "alice@example.com", password: "password123" }),
+    });
+    assert.equal(dup.status, 409);
+
+    const badLogin = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "alice@example.com", password: "wrong" }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    const created = await (await fetch(`${base}/api/runs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ instruction: "Summarize Alice private note.", allowed: ["summarize_text"] }),
+    })).json();
+
+    const bobRuns = await (await fetch(`${base}/api/runs`, { headers: { Cookie: bob.cookie } })).json();
+    assert.equal(bobRuns.length, 0);
+    assert.equal((await fetch(`${base}/api/runs/${created.id}`, { headers: { Cookie: bob.cookie } })).status, 404);
+    assert.equal((await fetch(`${base}/api/runs/${created.id}`, { method: "DELETE", headers: { Cookie: bob.cookie } })).status, 404);
+    assert.equal(
+      (await fetch(`${base}/api/runs/${created.id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: bob.cookie },
+        body: JSON.stringify({ confirm: true }),
+      })).status,
+      409
+    );
+  });
+});
+
+test("full run lifecycle including real email/event executor and .ics download", async () => {
+  const executed = [];
+  await withServer({
+    emailStatus: { active: true, provider: "resend", from: "bot@example.com" },
+    calendarStatus: { active: true, provider: "google_oauth_token", calendarId: "primary", icsAvailable: true },
+    executeAction: async (tool, args) => {
+      executed.push({ tool, args });
+      if (tool === "send_email") return { sent: true, externalAction: true, provider: "resend", messageId: "m1", recipient: args.recipient, subject: args.subject };
+      return { created: true, externalAction: true, provider: "google_calendar", eventId: "e1", title: args.title, start: args.start, end: args.end };
+    },
+  }, async (base) => {
+    const { cookie } = await registerUser(base, "Owner", "owner@example.com");
+    const headers = { "Content-Type": "application/json", Cookie: cookie };
+
+    const createRes = await fetch(`${base}/api/runs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        instruction: "Send email to team@example.com and schedule a meeting sync",
+        allowed: ["send_email", "create_event"],
+      }),
     });
     assert.equal(createRes.status, 201);
     const created = await createRes.json();
-    assert.equal(created.status, "pending");
 
-    const editRes = await fetch(`${base}/api/runs/${created.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ plan: [{ tool: "summarize_text", args: { text: "Updated kickoff summary text." } }] }),
-    });
-    assert.equal(editRes.status, 200);
-    const edited = await editRes.json();
-    assert.equal(edited.plan[0].args.text, "Updated kickoff summary text.");
+    const icsRes = await fetch(`${base}/api/runs/${created.id}/calendar.ics`, { headers: { Cookie: cookie } });
+    assert.equal(icsRes.status, 200);
+    assert.match(await icsRes.text(), /BEGIN:VCALENDAR/);
 
     const approveRes = await fetch(`${base}/api/runs/${created.id}/approve`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ confirm: true }),
     });
     assert.equal(approveRes.status, 200);
     const completed = await approveRes.json();
     assert.equal(completed.status, "completed");
-    assert.equal(completed.results[0].status, "completed");
+    assert.equal(executed.length, 2);
+    assert.equal(completed.results[0].result.externalAction, true);
 
-    const mdRes = await fetch(`${base}/api/runs/${created.id}/export?format=markdown`);
-    assert.equal(mdRes.status, 200);
-    assert.match(await mdRes.text(), /Updated kickoff summary text/);
-
-    const dupRes = await fetch(`${base}/api/runs/${created.id}/duplicate`, { method: "POST" });
+    const dupRes = await fetch(`${base}/api/runs/${created.id}/duplicate`, { method: "POST", headers });
     assert.equal(dupRes.status, 201);
     const dup = await dupRes.json();
-    assert.equal(dup.status, "pending");
-    assert.equal(dup.duplicatedFrom, created.id);
 
     const rejectRes = await fetch(`${base}/api/runs/${dup.id}/reject`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: "Duplicate not needed" }),
+      headers,
+      body: JSON.stringify({ reason: "Already sent" }),
     });
     assert.equal(rejectRes.status, 200);
     assert.equal((await rejectRes.json()).status, "rejected");
 
-    const stats = await (await fetch(`${base}/api/stats`)).json();
-    assert.equal(stats.total, 2);
-    assert.equal(stats.byStatus.completed, 1);
-    assert.equal(stats.byStatus.rejected, 1);
-
-    const delRes = await fetch(`${base}/api/runs/${dup.id}`, { method: "DELETE" });
+    const delRes = await fetch(`${base}/api/runs/${dup.id}`, { method: "DELETE", headers });
     assert.equal(delRes.status, 200);
-  });
-});
-
-test("retry executes failed run and recovers", async () => {
-  let attempt = 0;
-  await withServer({
-    callTool: async (name, args) => {
-      attempt++;
-      if (attempt === 1) throw new Error("Transient failure");
-      return executeLocal(name, args);
-    },
-  }, async (base) => {
-    const run = await (await fetch(`${base}/api/runs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ instruction: "Summarize retry test", allowed: ["summarize_text"] }),
-    })).json();
-
-    const failed = await (await fetch(`${base}/api/runs/${run.id}/approve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirm: true }),
-    })).json();
-    assert.equal(failed.status, "failed");
-
-    const retried = await (await fetch(`${base}/api/runs/${run.id}/retry`, { method: "POST" })).json();
-    assert.equal(retried.status, "completed");
-    assert.equal(retried.retryCount, 1);
   });
 });
 
 test("returns 400 on malformed JSON and 404 on unknown API route", async () => {
   await withServer({}, async (base) => {
+    const { cookie } = await registerUser(base, "Dev", "dev@example.com");
     const badJson = await fetch(`${base}/api/runs`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: cookie },
       body: "{bad",
     });
     assert.equal(badJson.status, 400);

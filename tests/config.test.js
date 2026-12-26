@@ -7,7 +7,9 @@ test("loadConfig returns safe defaults when env is empty", () => {
   assert.equal(cfg.host, "127.0.0.1");
   assert.equal(cfg.port, 3001);
   assert.equal(cfg.openaiApiKey, null);
-  assert.equal(cfg.llmModel, "gpt-4o-mini");
+  assert.equal(cfg.llmModel, null);
+  assert.equal(cfg.llmProvider, "auto");
+  assert.equal(cfg.requireAuth, true);
   assert.equal(cfg.mongoUri, null);
   assert.equal(cfg.mongoDb, "agentflow");
   assert.equal(cfg.mcpTimeoutMs, 10000);

@@ -1,13 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { toolSchemas, getToolMetadata, executeLocal } from "./tools.js";
+import { toolSchemas, EXTERNAL_ACTION_TOOLS, getToolMetadata, executeLocal } from "./tools.js";
 
 const server = new McpServer({
   name: "agentflow-preview-tools",
-  version: "0.2.0",
+  version: "0.3.0",
 });
 
+// Expose safe local preview tools over MCP stdio. Real external actions (send_email, create_event)
+// run only through the authenticated approval executor in the API process.
 for (const [name, schema] of Object.entries(toolSchemas)) {
+  if (EXTERNAL_ACTION_TOOLS.has(name)) continue;
   const meta = getToolMetadata(name);
   const description = meta
     ? `${meta.description} (Local preview only; no external action.)`

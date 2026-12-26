@@ -37,7 +37,8 @@ export function summarizeRuns(runs) {
   };
 }
 
-function matchesQuery(run, status, q) {
+function matchesQuery(run, status, q, userId) {
+  if (userId !== undefined && userId !== null && run.userId !== userId) return false;
   if (status && status !== "all" && run.status !== status) return false;
   if (q) {
     const needle = q.toLowerCase();
@@ -49,46 +50,73 @@ function matchesQuery(run, status, q) {
   return true;
 }
 
+function matchesOwner(run, userId) {
+  if (userId === undefined || userId === null) return true;
+  return run.userId === userId;
+}
+
 export function createMemoryStore() {
   const runs = new Map();
+  const users = new Map();
+  const usersByEmail = new Map();
 
   return {
     mode: "memory",
+    async createUser(user) {
+      const email = String(user.email || "").trim().toLowerCase();
+      if (usersByEmail.has(email)) return null;
+      const record = structuredClone({ ...user, email });
+      users.set(record.id, record);
+      usersByEmail.set(email, record.id);
+      return structuredClone(record);
+    },
+    async findUserByEmail(email) {
+      const id = usersByEmail.get(String(email || "").trim().toLowerCase());
+      if (!id) return null;
+      const found = users.get(id);
+      return found ? structuredClone(found) : null;
+    },
+    async findUserById(id) {
+      const found = users.get(id);
+      return found ? structuredClone(found) : null;
+    },
     async save(run) {
       runs.set(run.id, structuredClone(run));
       return structuredClone(run);
     },
-    async get(id) {
+    async get(id, userId = null) {
       const found = runs.get(id);
-      return found ? structuredClone(found) : null;
+      if (!found || !matchesOwner(found, userId)) return null;
+      return structuredClone(found);
     },
-    async list({ limit = 30, offset = 0, status = "all", q = "" } = {}) {
+    async list({ limit = 30, offset = 0, status = "all", q = "", userId = null } = {}) {
       const safeLimit = Math.min(Math.max(1, Number(limit) || 30), 100);
       const safeOffset = Math.max(0, Number(offset) || 0);
       return [...runs.values()]
-        .filter((r) => matchesQuery(r, status, q))
+        .filter((r) => matchesQuery(r, status, q, userId))
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .slice(safeOffset, safeOffset + safeLimit)
         .map((r) => structuredClone(r));
     },
-    async stats() {
-      return summarizeRuns([...runs.values()]);
+    async stats(userId = null) {
+      const scoped = [...runs.values()].filter((r) => matchesOwner(r, userId));
+      return summarizeRuns(scoped);
     },
-    async claim(id) {
+    async claim(id, userId = null) {
       const run = runs.get(id);
-      if (!run || run.status !== "pending") return null;
+      if (!run || !matchesOwner(run, userId) || run.status !== "pending") return null;
       const now = new Date().toISOString();
       const claimed = appendAudit(
         { ...structuredClone(run), status: "running", approvedAt: now },
         "approved",
-        "Claimed for preview execution"
+        "Claimed for execution"
       );
       runs.set(id, claimed);
       return structuredClone(claimed);
     },
-    async prepareRetry(id) {
+    async prepareRetry(id, userId = null) {
       const run = runs.get(id);
-      if (!run || run.status !== "failed") return null;
+      if (!run || !matchesOwner(run, userId) || run.status !== "failed") return null;
       const next = structuredClone(run);
       delete next.error;
       delete next.results;
@@ -98,9 +126,9 @@ export function createMemoryStore() {
       runs.set(id, retried);
       return structuredClone(retried);
     },
-    async reject(id, reason = "") {
+    async reject(id, reason = "", userId = null) {
       const run = runs.get(id);
-      if (!run || run.status !== "pending") return null;
+      if (!run || !matchesOwner(run, userId) || run.status !== "pending") return null;
       const now = new Date().toISOString();
       const cleanReason = String(reason || "").trim().slice(0, 300);
       const rejected = appendAudit(
@@ -116,9 +144,9 @@ export function createMemoryStore() {
       runs.set(id, rejected);
       return structuredClone(rejected);
     },
-    async updatePlan(id, plan) {
+    async updatePlan(id, plan, userId = null) {
       const run = runs.get(id);
-      if (!run || run.status !== "pending") return null;
+      if (!run || !matchesOwner(run, userId) || run.status !== "pending") return null;
       const updated = appendAudit(
         { ...structuredClone(run), plan: structuredClone(plan) },
         "plan_edited",
@@ -127,9 +155,9 @@ export function createMemoryStore() {
       runs.set(id, updated);
       return structuredClone(updated);
     },
-    async remove(id) {
+    async remove(id, userId = null) {
       const run = runs.get(id);
-      if (!run) return { deleted: false, reason: "missing" };
+      if (!run || !matchesOwner(run, userId)) return { deleted: false, reason: "missing" };
       if (run.status === "running") return { deleted: false, reason: "running" };
       runs.delete(id);
       return { deleted: true };
@@ -139,24 +167,49 @@ export function createMemoryStore() {
 }
 
 export async function createMongoStore(mongoClient, dbName = "agentflow") {
-  const collection = mongoClient.db(dbName).collection("runs");
+  const db = mongoClient.db(dbName);
+  const collection = db.collection("runs");
+  const usersCollection = db.collection("users");
   await collection.createIndex({ id: 1 }, { unique: true });
-  await collection.createIndex({ createdAt: -1 });
-  await collection.createIndex({ status: 1, createdAt: -1 });
+  await collection.createIndex({ userId: 1, createdAt: -1 });
+  await collection.createIndex({ userId: 1, status: 1, createdAt: -1 });
+  await usersCollection.createIndex({ id: 1 }, { unique: true });
+  await usersCollection.createIndex({ email: 1 }, { unique: true });
+
+  const ownerFilter = (id, userId) => (userId ? { id, userId } : { id });
 
   return {
     mode: "mongodb",
+    async createUser(user) {
+      const email = String(user.email || "").trim().toLowerCase();
+      const record = { ...user, email };
+      try {
+        await usersCollection.insertOne(record);
+        const { _id, ...clean } = record;
+        return clean;
+      } catch (err) {
+        if (err?.code === 11000) return null;
+        throw err;
+      }
+    },
+    async findUserByEmail(email) {
+      return usersCollection.findOne({ email: String(email || "").trim().toLowerCase() }, { projection: { _id: 0 } });
+    },
+    async findUserById(id) {
+      return usersCollection.findOne({ id }, { projection: { _id: 0 } });
+    },
     async save(run) {
       await collection.replaceOne({ id: run.id }, run, { upsert: true });
       return structuredClone(run);
     },
-    async get(id) {
-      return collection.findOne({ id }, { projection: { _id: 0 } });
+    async get(id, userId = null) {
+      return collection.findOne(ownerFilter(id, userId), { projection: { _id: 0 } });
     },
-    async list({ limit = 30, offset = 0, status = "all", q = "" } = {}) {
+    async list({ limit = 30, offset = 0, status = "all", q = "", userId = null } = {}) {
       const safeLimit = Math.min(Math.max(1, Number(limit) || 30), 100);
       const safeOffset = Math.max(0, Number(offset) || 0);
       const filter = {};
+      if (userId) filter.userId = userId;
       if (status && status !== "all") filter.status = status;
       if (q) {
         const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -170,25 +223,26 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         .limit(safeLimit)
         .toArray();
     },
-    async stats() {
-      const all = await collection.find({}, { projection: { _id: 0, status: 1, plan: 1, results: 1 } }).toArray();
+    async stats(userId = null) {
+      const filter = userId ? { userId } : {};
+      const all = await collection.find(filter, { projection: { _id: 0, status: 1, plan: 1, results: 1 } }).toArray();
       return summarizeRuns(all);
     },
-    async claim(id) {
+    async claim(id, userId = null) {
       const now = new Date().toISOString();
       return collection.findOneAndUpdate(
-        { id, status: "pending" },
+        { ...ownerFilter(id, userId), status: "pending" },
         {
           $set: { status: "running", approvedAt: now, updatedAt: now },
-          $push: { audit: { action: "approved", at: now, detail: "Claimed for preview execution" } },
+          $push: { audit: { action: "approved", at: now, detail: "Claimed for execution" } },
         },
         { returnDocument: "after", projection: { _id: 0 } }
       );
     },
-    async prepareRetry(id) {
+    async prepareRetry(id, userId = null) {
       const now = new Date().toISOString();
-      const updated = await collection.findOneAndUpdate(
-        { id, status: "failed" },
+      return collection.findOneAndUpdate(
+        { ...ownerFilter(id, userId), status: "failed" },
         {
           $set: { status: "running", updatedAt: now },
           $unset: { error: "", results: "" },
@@ -197,15 +251,14 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         },
         { returnDocument: "after", projection: { _id: 0 } }
       );
-      return updated;
     },
-    async reject(id, reason = "") {
+    async reject(id, reason = "", userId = null) {
       const now = new Date().toISOString();
       const cleanReason = String(reason || "").trim().slice(0, 300);
       const setFields = { status: "rejected", rejectedAt: now, updatedAt: now };
       if (cleanReason) setFields.rejectionReason = cleanReason;
       return collection.findOneAndUpdate(
-        { id, status: "pending" },
+        { ...ownerFilter(id, userId), status: "pending" },
         {
           $set: setFields,
           $push: { audit: { action: "rejected", at: now, detail: cleanReason || "Rejected by reviewer" } },
@@ -213,10 +266,10 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         { returnDocument: "after", projection: { _id: 0 } }
       );
     },
-    async updatePlan(id, plan) {
+    async updatePlan(id, plan, userId = null) {
       const now = new Date().toISOString();
       return collection.findOneAndUpdate(
-        { id, status: "pending" },
+        { ...ownerFilter(id, userId), status: "pending" },
         {
           $set: { plan, updatedAt: now },
           $push: {
@@ -230,11 +283,11 @@ export async function createMongoStore(mongoClient, dbName = "agentflow") {
         { returnDocument: "after", projection: { _id: 0 } }
       );
     },
-    async remove(id) {
-      const existing = await collection.findOne({ id }, { projection: { status: 1 } });
+    async remove(id, userId = null) {
+      const existing = await collection.findOne(ownerFilter(id, userId), { projection: { status: 1 } });
       if (!existing) return { deleted: false, reason: "missing" };
       if (existing.status === "running") return { deleted: false, reason: "running" };
-      const res = await collection.deleteOne({ id, status: { $ne: "running" } });
+      const res = await collection.deleteOne({ ...ownerFilter(id, userId), status: { $ne: "running" } });
       return res.deletedCount === 1 ? { deleted: true } : { deleted: false, reason: "running" };
     },
     async close() {

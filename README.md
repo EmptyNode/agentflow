@@ -1,21 +1,18 @@
 # AgentFlow — Approval-First Agent Automation
 
-A local MERN-style prototype combining a LangGraph planner, local MCP preview tools, a hardened Express API, optional MongoDB persistence, and a modular React/Redux Toolkit dashboard.
+A full-stack Node.js/React automation platform with **real authentication & per-user isolation**, **multi-provider LLM planning (OpenAI / Gemini / OpenRouter)**, **real email delivery (Resend / SMTP)**, **real Google Calendar events + `.ics` invites**, **MongoDB persistence**, **local MCP preview tools**, and a **mandatory explicit-approval gate**.
 
 ## Features
 
-- **Approval-first execution**: Every run starts as `pending`, can be inspected or edited in place, and requires explicit confirmation (`confirm: true`) before executing via the local MCP stdio server.
-- **Six local preview tools** (no external side effects):
-  - `summarize_text` — sentence-aware extractive preview with word/sentence/reading-time metrics
-  - `draft_email` — validated local email draft preview (never sends)
-  - `draft_event` — validated calendar event preview with duration calculation
-  - `draft_note` — structured note preview with normalized tags
-  - `extract_action_items` — checklist and action-verb extractor
-  - `classify_priority` — deterministic urgency triage (`urgent`, `high`, `medium`, `low`)
-- **Offline + LLM planning**: Works completely offline across all six tools via heuristic planning, or switches to OpenAI structured output when `OPENAI_API_KEY` is exported.
-- **Full run lifecycle**: Filter, search, edit pending plans, approve, reject with reason, retry failed runs, clone runs, inspect the audit timeline, and export JSON or Markdown.
-- **Dashboard UX**: Modular React/Redux Toolkit UI with light/dark themes, quick templates, live health/status pills, stats bar, rich tool preview cards, copy-to-clipboard, bulk JSON export, confirmation modals, toast notifications, and error boundary.
-- **API hardening**: Validated environment config, security headers, request IDs, loopback rate limiting, MCP timeout & stderr diagnostics, and graceful shutdown.
+- **Authentication & Isolation**: Built-in signup/login with salted `scrypt` password hashing, HMAC-SHA256 signed `HttpOnly` session cookies, and strict per-user `userId` isolation across all runs and stats.
+- **Multi-provider LLM Planner**: LangGraph workflow supporting **OpenAI**, **Google Gemini**, and **OpenRouter** (`LLM_PROVIDER=auto|openai|gemini|openrouter`), plus an offline heuristic fallback when no key is set.
+- **Real External Action Tools** (executed only after explicit `confirm: true` approval):
+  - `send_email` — sends real email via **Resend API** or **SMTP (`nodemailer`)**
+  - `create_event` — creates real events in **Google Calendar API** (Service Account JWT or OAuth token) and provides RFC 5545 `.ics` download
+- **Local Preview Tools** (via local MCP stdio server, zero side effects):
+  - `summarize_text`, `draft_email`, `draft_event` (with `.ics` download), `draft_note`, `extract_action_items`, `classify_priority`
+- **Persistence**: MongoDB (`users` + `runs` collections with compound indexes) or in-memory fallback for local dev.
+- **Hardened API & Modern Dashboard**: Security headers, request IDs, `TRUST_PROXY` support, rate limiting, edit/approve/reject/retry/clone/export workflows, audit timeline, live integrations status bar, light/dark themes, and `render.yaml` Blueprint deployment.
 
 ## Quick Start
 
@@ -27,45 +24,9 @@ npm run check
 npm start
 ```
 
-Visit `http://127.0.0.1:3001`.
+Copy settings from [`.env.example`](.env.example) to connect MongoDB Atlas, OpenAI/Gemini/OpenRouter, Resend/SMTP, and Google Calendar.
 
-For active development:
+## Deployment
 
-```sh
-npm run dev:api   # Express API with --watch
-npm run dev       # Vite dev server proxying /api
-```
-
-### Optional Configuration
-
-See [`.env.example`](.env.example) for all settings. Common exports:
-
-- `OPENAI_API_KEY` / `LLM_MODEL` — enable LLM structured planning
-- `MONGODB_URI` / `MONGODB_DB` — persist runs in MongoDB (start locally with `docker compose up -d`)
-- `PORT` / `HOST` — bind address (default `127.0.0.1:3001`)
-- `MCP_TIMEOUT_MS` — timeout guard for local MCP tool calls (default `10000`)
-
-## Architecture
-
-```mermaid
-flowchart LR
-  UI[React + Redux Toolkit UI] --> API[Express API + Middleware]
-  API --> PLAN[LangGraph Planner]
-  PLAN --> REVIEW[Inspect / Edit / Approve / Reject]
-  REVIEW --> MCP[MCP Local Stdio Server]
-  API --> STORE[MongoDB or In-Memory Store]
-  API --> EXPORT[JSON / Markdown Exporter]
-```
-
-See [`docs/API.md`](docs/API.md) for the complete REST API reference and tool catalog.
-
-## Verification
-
-- `npm run check:syntax` — syntax-checks all backend modules
-- `npm test` — runs unit and HTTP/MCP integration tests via `node --test`
-- `npm run build` — builds the production frontend bundle into `dist/`
-- `npm run check` — runs all three sequentially
-
-## Safety Boundaries
-
-AgentFlow is an unauthenticated loopback-only development demo. No emails are sent, no calendar events are created, and no external APIs are mutated. Do not expose the service publicly or store sensitive credentials.
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for step-by-step **Render Blueprint** deployment using [`render.yaml`](render.yaml).
+See [`docs/API.md`](docs/API.md) for REST endpoint details.

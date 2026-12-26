@@ -32,9 +32,9 @@ export function TaskForm({ tools, templates, busy, onSubmit }) {
   const fallbackTools = tools.length
     ? tools
     : [
-        { name: "summarize_text", label: "Summarize Text", description: "Extractive text preview." },
-        { name: "draft_email", label: "Draft Email", description: "Local email draft." },
-        { name: "draft_event", label: "Draft Event", description: "Local calendar draft." },
+        { name: "summarize_text", label: "Summarize Text", description: "Extractive text preview.", configured: true },
+        { name: "draft_email", label: "Draft Email", description: "Local email draft.", configured: true },
+        { name: "draft_event", label: "Draft Event", description: "Local calendar draft.", configured: true },
       ];
 
   return (
@@ -68,23 +68,35 @@ export function TaskForm({ tools, templates, busy, onSubmit }) {
         value={instruction}
         onChange={(e) => setInstruction(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Describe a local preview task (Ctrl+Enter to plan)..."
+        placeholder="Describe a task (Ctrl+Enter to plan)..."
       />
 
       <fieldset>
-        <legend>Allowed preview tools ({allowed.length} selected)</legend>
+        <legend>Allowed tools ({allowed.length} selected)</legend>
         <div className="tool-grid">
           {fallbackTools.map((tool) => {
             const active = allowed.includes(tool.name);
+            const unconfigured = tool.externalAction && tool.configured === false;
             return (
-              <label key={tool.name} className={`tool-card ${active ? "tool-card-active" : ""}`}>
+              <label
+                key={tool.name}
+                className={`tool-card ${active ? "tool-card-active" : ""} ${unconfigured ? "tool-card-dim" : ""}`}
+                title={unconfigured ? "Requires env vars to execute for real" : undefined}
+              >
                 <input
                   type="checkbox"
                   checked={active}
                   onChange={() => toggleTool(tool.name)}
                 />
                 <span>
-                  <span className="tool-name">{tool.label || tool.name}</span>
+                  <span className="tool-name">
+                    {tool.label || tool.name}
+                    {tool.externalAction && (
+                      <span className={`pill ${unconfigured ? "pill-warn" : "pill-real"}`} style={{ marginLeft: 6 }}>
+                        {unconfigured ? "needs config" : "live"}
+                      </span>
+                    )}
+                  </span>
                   <span className="tool-desc">{tool.description}</span>
                 </span>
               </label>
@@ -94,7 +106,7 @@ export function TaskForm({ tools, templates, busy, onSubmit }) {
       </fieldset>
 
       <div className="form-actions">
-        <span className="field-hint">All actions run in local preview mode only.</span>
+        <span className="field-hint">External actions (send_email, create_event) run only after explicit approval.</span>
         <button type="submit" disabled={busy || !allowed.length || !instruction.trim()}>
           {busy ? "Working..." : "Generate plan"}
         </button>

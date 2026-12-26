@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildIcsContent } from "./integrations/calendar.js";
 
 const nonEmpty = (max) => z.string().trim().min(1).max(max);
 
@@ -8,10 +9,25 @@ export const toolSchemas = {
     subject: nonEmpty(150),
     body: nonEmpty(4000),
   }).strict(),
+  send_email: z.object({
+    recipient: z.string().trim().email(),
+    subject: nonEmpty(150),
+    body: nonEmpty(4000),
+  }).strict(),
   draft_event: z.object({
     title: nonEmpty(150),
     start: z.string().trim().datetime({ offset: true }),
     end: z.string().trim().datetime({ offset: true }),
+    description: z.string().trim().max(2000).optional(),
+    location: z.string().trim().max(300).optional(),
+  }).strict(),
+  create_event: z.object({
+    title: nonEmpty(150),
+    start: z.string().trim().datetime({ offset: true }),
+    end: z.string().trim().datetime({ offset: true }),
+    description: z.string().trim().max(2000).optional(),
+    location: z.string().trim().max(300).optional(),
+    attendees: z.array(z.string().trim().email()).max(20).optional(),
   }).strict(),
   summarize_text: z.object({
     text: nonEmpty(6000),
@@ -30,6 +46,7 @@ export const toolSchemas = {
 };
 
 export const TOOL_NAMES = Object.freeze(Object.keys(toolSchemas));
+export const EXTERNAL_ACTION_TOOLS = new Set(["send_email", "create_event"]);
 
 export const toolCatalog = Object.freeze([
   {
@@ -51,13 +68,33 @@ export const toolCatalog = Object.freeze([
     externalAction: false,
   },
   {
+    name: "send_email",
+    label: "Send Email (Real)",
+    category: "communication",
+    description: "Sends a real email via configured Resend API or SMTP only after explicit user approval.",
+    fields: ["recipient", "subject", "body"],
+    offlineReady: false,
+    externalAction: true,
+    requiresIntegration: "email",
+  },
+  {
     name: "draft_event",
-    label: "Draft Event",
+    label: "Draft Event (.ics)",
     category: "scheduling",
-    description: "Create a local calendar event preview with ISO timestamps and duration calculation.",
-    fields: ["title", "start", "end"],
+    description: "Create a calendar event preview with duration calculation and downloadable RFC 5545 .ics invite.",
+    fields: ["title", "start", "end", "description", "location"],
     offlineReady: true,
     externalAction: false,
+  },
+  {
+    name: "create_event",
+    label: "Create Google Event (Real)",
+    category: "scheduling",
+    description: "Creates a real event in Google Calendar and generates a downloadable .ics invite on approval.",
+    fields: ["title", "start", "end", "description", "location", "attendees"],
+    offlineReady: false,
+    externalAction: true,
+    requiresIntegration: "calendar",
   },
   {
     name: "draft_note",
@@ -117,7 +154,7 @@ export function validateStep(step, allowed) {
     throw new Error(`Invalid arguments for ${step.tool}: ${detail}`);
   }
   const args = parsed.data;
-  if (step.tool === "draft_event" && Date.parse(args.end) <= Date.parse(args.start)) {
+  if ((step.tool === "draft_event" || step.tool === "create_event") && Date.parse(args.end) <= Date.parse(args.start)) {
     throw new Error("Event end must follow start");
   }
   return { tool: step.tool, args };
@@ -238,6 +275,9 @@ function classifyPriority(text) {
 
 export function executeLocal(tool, args) {
   const step = validateStep({ tool, args }, TOOL_NAMES);
+  if (EXTERNAL_ACTION_TOOLS.has(tool)) {
+    throw new Error(`Tool "${tool}" executes a real external action and must run via the approved integration executor.`);
+  }
   if (tool === "summarize_text") return summarizeExtractive(step.args.text);
   if (tool === "draft_event") {
     const startMs = Date.parse(step.args.start);
@@ -248,6 +288,7 @@ export function executeLocal(tool, args) {
       durationMinutes,
       durationLabel: formatDuration(durationMinutes),
       sameDay: step.args.start.slice(0, 10) === step.args.end.slice(0, 10),
+      ics: buildIcsContent(step.args),
       externalAction: false,
       mode: "local-preview",
     };

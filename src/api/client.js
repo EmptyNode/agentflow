@@ -1,6 +1,7 @@
 async function request(path, options = {}) {
   const init = {
     method: options.method || "GET",
+    credentials: "same-origin",
     headers: options.body !== undefined ? { "Content-Type": "application/json" } : {},
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   };
@@ -12,16 +13,25 @@ async function request(path, options = {}) {
       const err = await res.json().catch(() => null);
       if (err?.error) message = err.error;
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = res.status;
+    throw error;
   }
   return contentType.includes("application/json") ? res.json() : res.text();
 }
 
 export const apiClient = {
   getHealth: () => request("health"),
+  getIntegrations: () => request("integrations"),
   getTools: () => request("tools"),
   getTemplates: () => request("templates"),
   getStats: () => request("stats"),
+  me: () => request("auth/me"),
+  register: (name, email, password) =>
+    request("auth/register", { method: "POST", body: { name, email, password } }),
+  login: (email, password) =>
+    request("auth/login", { method: "POST", body: { email, password } }),
+  logout: () => request("auth/logout", { method: "POST" }),
   listRuns: ({ status = "all", q = "", limit = 50, offset = 0 } = {}) => {
     const params = new URLSearchParams();
     if (status && status !== "all") params.set("status", status);
@@ -52,4 +62,6 @@ export const apiClient = {
     request(`runs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   exportRunUrl: (id, format = "json") =>
     `/api/runs/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`,
+  calendarIcsUrl: (id) =>
+    `/api/runs/${encodeURIComponent(id)}/calendar.ics`,
 };

@@ -15,7 +15,10 @@ import {
   clearToast,
   setToast,
 } from "./store/runsSlice.js";
+import { apiClient } from "./api/client.js";
 import { downloadTextFile } from "./utils/format.js";
+import { AuthGate } from "./components/AuthGate.jsx";
+import { IntegrationsPanel } from "./components/IntegrationsPanel.jsx";
 import { Header } from "./components/Header.jsx";
 import { StatsBar } from "./components/StatsBar.jsx";
 import { TaskForm } from "./components/TaskForm.jsx";
@@ -32,6 +35,10 @@ export function App() {
 
   const [theme, setTheme] = useState(() => localStorage.getItem("agentflow-theme") || "dark");
   const [modal, setModal] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authRequired, setAuthRequired] = useState(true);
+  const [user, setUser] = useState(null);
+  const [integrations, setIntegrations] = useState(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -39,15 +46,43 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    dispatch(fetchBootstrap());
-  }, [dispatch]);
+    let active = true;
+    Promise.all([apiClient.me(), apiClient.getIntegrations()])
+      .then(([meRes, intRes]) => {
+        if (!active) return;
+        setUser(meRes.user);
+        setAuthRequired(meRes.authRequired !== false);
+        setIntegrations(intRes);
+      })
+      .catch(() => {
+        if (active) setAuthRequired(true);
+      })
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const canLoadApp = authChecked && (!authRequired || Boolean(user));
 
   useEffect(() => {
+    if (!canLoadApp) return;
+    dispatch(fetchBootstrap());
+  }, [dispatch, canLoadApp, user?.id]);
+
+  useEffect(() => {
+    if (!canLoadApp) return;
     const timer = setTimeout(() => {
       dispatch(fetchRuns({ status: filterStatus, q: search.trim() }));
     }, 180);
     return () => clearTimeout(timer);
-  }, [dispatch, filterStatus, search]);
+  }, [dispatch, canLoadApp, filterStatus, search]);
+
+  const handleLogout = async () => {
+    await apiClient.logout().catch(() => {});
+    setUser(null);
+    dispatch(setToast({ kind: "info", message: "Signed out." }));
+  };
 
   const handleSavePlan = async (id, plan) => {
     const action = await dispatch(updatePlanThunk({ id, plan }));
@@ -71,15 +106,39 @@ export function App() {
     dispatch(setToast({ kind: "success", message: `Exported ${items.length} run${items.length === 1 ? "" : "s"}.` }));
   };
 
+  if (!authChecked) {
+    return (
+      <main className="auth-shell">
+        <p className="field-hint">Checking session...</p>
+      </main>
+    );
+  }
+
+  if (authRequired && !user) {
+    return (
+      <AuthGate
+        integrations={integrations}
+        onAuthenticated={(signedInUser) => {
+          setUser(signedInUser);
+          apiClient.getIntegrations().then(setIntegrations).catch(() => {});
+        }}
+      />
+    );
+  }
+
   const filtered = filterStatus !== "all" || search.trim().length > 0;
 
   return (
     <main>
       <Header
         health={health}
+        user={user}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onLogout={handleLogout}
       />
+
+      <IntegrationsPanel integrations={integrations || health?.integrations} />
 
       <StatsBar stats={stats} />
 
@@ -136,7 +195,7 @@ export function App() {
         title={modal?.type === "delete" ? "Delete run?" : "Reject pending run?"}
         message={
           modal?.type === "delete"
-            ? "This removes the run from local storage permanently."
+            ? "This removes the run from storage permanently."
             : "Rejected runs will not be executed. You can optionally record a reason."
         }
         confirmLabel={modal?.type === "delete" ? "Delete" : "Reject run"}
