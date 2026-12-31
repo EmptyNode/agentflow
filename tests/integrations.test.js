@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveLlmConfig } from "../server/integrations/llm.js";
+import { resolveLlmConfig, createGeminiModel } from "../server/integrations/llm.js";
 import { getEmailStatus, sendEmail } from "../server/integrations/email.js";
 import { buildIcsContent, getCalendarStatus, createGoogleCalendarEvent } from "../server/integrations/calendar.js";
 
@@ -14,8 +14,49 @@ test("resolveLlmConfig supports auto, openai, gemini, and openrouter", () => {
   );
   assert.match(
     resolveLlmConfig({ geminiApiKey: "g-key" }).baseURL,
-    /generativelanguage\.googleapis\.com/
+    /generativelanguage\.googleapis\.com\/v1beta$/
   );
+});
+
+test("createGeminiModel calls native generateContent and surfaces real error messages", async () => {
+  let calledUrl = "";
+  let sentBody = null;
+  let sentKey = "";
+  const okModel = createGeminiModel(
+    { provider: "gemini", apiKey: "g-secret", model: "gemini-2.5-flash", timeoutMs: 5000 },
+    {
+      fetch: async (url, init) => {
+        calledUrl = url;
+        sentKey = init.headers["x-goog-api-key"];
+        sentBody = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"steps":[{"tool":"summarize_text","args":{"text":"Hi"}}]}' }] } }],
+          }),
+        };
+      },
+    }
+  );
+  const res = await okModel.invoke([["system", "Return JSON"], ["human", "Summarize"]]);
+  assert.match(calledUrl, /models\/gemini-2\.5-flash:generateContent$/);
+  assert.equal(sentKey, "g-secret");
+  assert.equal(sentBody.generationConfig.responseMimeType, "application/json");
+  assert.equal(sentBody.system_instruction.parts[0].text, "Return JSON");
+  assert.match(res.content, /summarize_text/);
+
+  const errModel = createGeminiModel(
+    { provider: "gemini", apiKey: "bad", model: "gemini-2.5-flash", timeoutMs: 5000 },
+    {
+      fetch: async () => ({
+        ok: false,
+        status: 400,
+        text: async () => JSON.stringify([{ error: { code: 400, message: "API key not valid." } }]),
+      }),
+    }
+  );
+  await assert.rejects(() => errModel.invoke([["human", "test"]]), /API key not valid\./);
 });
 
 test("sendEmail sends through Resend API when configured", async () => {
