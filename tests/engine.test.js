@@ -38,6 +38,29 @@ test("planner handles mock LLM structured output", async () => {
   assert.equal(plan[0].tool, "classify_priority");
 });
 
+test("planner supports universal model.invoke returning markdown-fenced JSON", async () => {
+  const mockModel = {
+    invoke: async () => ({
+      content: '```json\n{"steps":[{"tool":"summarize_text","args":{"text":"Hello from Gemini."}}]}\n```',
+    }),
+  };
+  const plan = await planRun("Summarize", ["summarize_text"], mockModel);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].tool, "summarize_text");
+  assert.equal(plan[0].args.text, "Hello from Gemini.");
+});
+
+test("planner handles array content blocks and argsJson format from invoke", async () => {
+  const mockModel = {
+    invoke: async () => ({
+      content: [{ type: "text", text: '{"steps":[{"tool":"classify_priority","argsJson":"{\\"text\\":\\"Urgent outage\\"}"}]}' }],
+    }),
+  };
+  const plan = await planRun("Check priority", ["classify_priority"], mockModel);
+  assert.equal(plan[0].tool, "classify_priority");
+  assert.equal(plan[0].args.text, "Urgent outage");
+});
+
 test("planner rejects malformed LLM argsJson with clear message", async () => {
   const mockModel = {
     withStructuredOutput: () => ({

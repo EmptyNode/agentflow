@@ -402,6 +402,7 @@ export function createApp({
       return res.status(400).json({ error: `Invalid input: ${detail}`, code: "VALIDATION_ERROR" });
     }
     const message = err instanceof Error ? err.message : "Unable to process request";
+    console.error(`[${req.id}] ${req.method} ${req.originalUrl} -> ${message}`);
     res.status(400).json({ error: message, code: "REQUEST_ERROR", requestId: req.id });
   });
 

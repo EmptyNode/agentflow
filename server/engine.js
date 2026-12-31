@@ -16,6 +16,78 @@ const planSchema = z.object({
   })).min(1).max(3),
 });
 
+function extractTextContent(response) {
+  if (typeof response === "string") return response;
+  const content = response?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (typeof part === "string" ? part : part?.text || ""))
+      .join("\n");
+  }
+  return "";
+}
+
+function parseJsonObjectFromText(rawText) {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) throw new Error("LLM returned an empty response");
+
+  // Strip optional markdown code fences (```json ... ```)
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1));
+    }
+    throw new Error("LLM did not return valid JSON");
+  }
+}
+
+export function parseLlmPlanResponse(response) {
+  const raw = parseJsonObjectFromText(extractTextContent(response));
+  if (!raw || !Array.isArray(raw.steps) || raw.steps.length < 1 || raw.steps.length > 3) {
+    throw new Error("Planner must return between 1 and 3 steps");
+  }
+  return raw.steps.map((step, index) => {
+    if (!step || typeof step !== "object" || !step.tool) {
+      throw new Error(`Step ${index + 1} is missing tool name`);
+    }
+    if (step.args !== undefined && step.args !== null) {
+      const args = typeof step.args === "string"
+        ? parseArgsJson(step.args, step.tool, index)
+        : step.args;
+      if (!args || typeof args !== "object" || Array.isArray(args)) {
+        throw new Error(`Step ${index + 1} (${step.tool}) arguments must be an object`);
+      }
+      return { tool: step.tool, args };
+    }
+    return { tool: step.tool, args: parseArgsJson(step.argsJson, step.tool, index) };
+  });
+}
+
+function buildPlannerSystemPrompt(allowed) {
+  return [
+    "You are AgentFlow's planning engine.",
+    "Respond with ONLY a single valid JSON object (no markdown, no explanation, no code fences).",
+    `Use 1 to 3 steps chosen STRICTLY from allowed tools: ${allowed.join(", ")}.`,
+    'JSON format: {"steps":[{"tool":"<tool_name>","args":{...}}]}',
+    "Exact argument schemas:",
+    '- summarize_text: {"text": string}',
+    '- extract_action_items: {"text": string}',
+    '- classify_priority: {"text": string}',
+    '- draft_note: {"title": string, "content": string, "tags": string[] (optional)}',
+    '- draft_email or send_email: {"recipient": valid email string, "subject": string, "body": string}',
+    '- draft_event or create_event: {"title": string, "start": ISO-8601 datetime with offset, "end": ISO-8601 datetime with offset, "description": string (optional), "location": string (optional)}',
+    "Event end must be strictly after start. Never execute actions directly; plans require user approval.",
+    `Current UTC time: ${new Date().toISOString()}.`,
+  ].join("\n");
+}
+
 function parseArgsJson(raw, toolName, index) {
   try {
     const parsed = JSON.parse(raw);
@@ -108,32 +180,39 @@ export async function planRun(instruction, allowed, model = null) {
   const builder = new StateGraph(State)
     .addNode("generatePlan", async (state) => {
       let raw;
+      let normalizedSteps;
       if (model) {
-        raw = await model.withStructuredOutput(planSchema).invoke([
-          [
-            "system",
-            `Return 1 to 3 tool calls strictly from the allowed list: ${state.allowed.join(", ")}. ` +
-              `Each argsJson must be a valid JSON object string matching the tool schema: ` +
-              `draft_email/send_email: {recipient, subject, body}; ` +
-              `draft_event/create_event: {title, start, end (ISO 8601 with timezone offset), optional description, location}; ` +
-              `draft_note: {title, content, optional tags[]}; ` +
-              `summarize_text/extract_action_items/classify_priority: {text}. ` +
-              `Never execute actions directly; plans require user approval. Current UTC time: ${new Date().toISOString()}.`,
-          ],
+        const messages = [
+          ["system", buildPlannerSystemPrompt(state.allowed)],
           ["human", state.instruction],
-        ]);
+        ];
+        if (typeof model.invoke === "function") {
+          // Universal JSON invocation avoids OpenAI-specific $schema/additionalProperties errors on Gemini & OpenRouter
+          const response = await model.invoke(messages);
+          normalizedSteps = parseLlmPlanResponse(response);
+        } else {
+          raw = await model.withStructuredOutput(planSchema).invoke(messages);
+          if (!raw || !Array.isArray(raw.steps) || raw.steps.length < 1 || raw.steps.length > 3) {
+            throw new Error("Planner must return between 1 and 3 steps");
+          }
+          normalizedSteps = raw.steps.map((step, index) => ({
+            tool: step.tool,
+            args: parseArgsJson(step.argsJson, step.tool, index),
+          }));
+        }
       } else {
         raw = buildOfflinePlan(state.instruction, state.allowed);
+        normalizedSteps = raw.steps.map((step, index) => ({
+          tool: step.tool,
+          args: parseArgsJson(step.argsJson, step.tool, index),
+        }));
       }
 
-      if (!raw || !Array.isArray(raw.steps) || raw.steps.length < 1 || raw.steps.length > 3) {
+      if (!Array.isArray(normalizedSteps) || normalizedSteps.length < 1 || normalizedSteps.length > 3) {
         throw new Error("Planner must return between 1 and 3 steps");
       }
 
-      const plan = raw.steps.map((step, index) => {
-        const args = parseArgsJson(step.argsJson, step.tool, index);
-        return validateStep({ tool: step.tool, args }, state.allowed);
-      });
+      const plan = normalizedSteps.map((step) => validateStep(step, state.allowed));
       return { plan };
     })
     .addEdge(START, "generatePlan")
