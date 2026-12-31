@@ -23,7 +23,7 @@ test("createGeminiModel calls native generateContent and surfaces real error mes
   let sentBody = null;
   let sentKey = "";
   const okModel = createGeminiModel(
-    { provider: "gemini", apiKey: "g-secret", model: "gemini-2.5-flash", timeoutMs: 5000 },
+    { provider: "gemini", apiKey: "g-secret", model: "gemini-3.5-flash-lite", timeoutMs: 5000 },
     {
       fetch: async (url, init) => {
         calledUrl = url;
@@ -40,14 +40,14 @@ test("createGeminiModel calls native generateContent and surfaces real error mes
     }
   );
   const res = await okModel.invoke([["system", "Return JSON"], ["human", "Summarize"]]);
-  assert.match(calledUrl, /models\/gemini-2\.5-flash:generateContent$/);
+  assert.match(calledUrl, /models\/gemini-3\.5-flash-lite:generateContent$/);
   assert.equal(sentKey, "g-secret");
   assert.equal(sentBody.generationConfig.responseMimeType, "application/json");
   assert.equal(sentBody.system_instruction.parts[0].text, "Return JSON");
   assert.match(res.content, /summarize_text/);
 
   const errModel = createGeminiModel(
-    { provider: "gemini", apiKey: "bad", model: "gemini-2.5-flash", timeoutMs: 5000 },
+    { provider: "gemini", apiKey: "bad", model: "gemini-3.5-flash-lite", timeoutMs: 5000 },
     {
       fetch: async () => ({
         ok: false,

@@ -4,7 +4,7 @@ const PROVIDER_DEFAULTS = Object.freeze({
     baseURL: null,
   },
   gemini: {
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     baseURL: "https://generativelanguage.googleapis.com/v1beta",
   },
   openrouter: {
